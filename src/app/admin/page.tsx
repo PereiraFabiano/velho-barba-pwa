@@ -2,20 +2,14 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { CalendarDays, Package, Search, UserPlus, Users } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
-import { FUSO_HORARIO } from '@/lib/format'
+import { intervaloDoDia } from '@/lib/agenda'
+import { hojeSP } from '@/lib/format'
 
 export const metadata: Metadata = { title: 'Painel' }
 
-/** Início/fim do dia atual em São Paulo, em ISO (UTC). */
-function intervaloDeHoje() {
-  const hoje = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO_HORARIO }).format(new Date()) // AAAA-MM-DD
-  // America/Sao_Paulo não tem horário de verão desde 2019: offset fixo -03:00
-  return { inicio: `${hoje}T00:00:00-03:00`, fim: `${hoje}T23:59:59.999-03:00` }
-}
-
 export default async function AdminHome() {
   const supabase = await createClient()
-  const { inicio, fim } = intervaloDeHoje()
+  const { inicio, fim } = intervaloDoDia(hojeSP())
 
   const [clientes, pacotes, agendaHoje] = await Promise.all([
     supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'client').eq('ativo', true),
@@ -25,11 +19,11 @@ export default async function AdminHome() {
       .select('id', { count: 'exact', head: true })
       .eq('status', 'agendado')
       .gte('data_hora_inicio', inicio)
-      .lte('data_hora_inicio', fim),
+      .lt('data_hora_inicio', fim),
   ])
 
   const cards = [
-    { titulo: 'Agendados hoje', valor: agendaHoje.count ?? 0, Icone: CalendarDays, href: null },
+    { titulo: 'Agendados hoje', valor: agendaHoje.count ?? 0, Icone: CalendarDays, href: '/admin/agenda?barbeiro=todos' },
     { titulo: 'Pacotes ativos', valor: pacotes.count ?? 0, Icone: Package, href: '/admin/pacotes' },
     { titulo: 'Clientes', valor: clientes.count ?? 0, Icone: Users, href: '/admin/clientes' },
   ] as const
@@ -75,9 +69,6 @@ export default async function AdminHome() {
           Cadastrar cliente da caderneta
         </Link>
       </div>
-      <p className="rounded-2xl border border-dashed border-zinc-800 p-5 text-sm text-zinc-500">
-        A agenda dos barbeiros chega na fase de agendamento online.
-      </p>
     </div>
   )
 }

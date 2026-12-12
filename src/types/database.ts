@@ -206,6 +206,9 @@ export type Database = {
           tipo: Database['public']['Enums']['tipo_agendamento']
           observacao: string | null
           created_at: Timestamp
+          criado_por: string | null
+          status_alterado_por: string | null
+          status_alterado_em: Timestamp | null
         }
         Insert: {
           id?: string
@@ -219,6 +222,9 @@ export type Database = {
           tipo: Database['public']['Enums']['tipo_agendamento']
           observacao?: string | null
           created_at?: Timestamp
+          criado_por?: string | null
+          status_alterado_por?: string | null
+          status_alterado_em?: Timestamp | null
         }
         Update: Partial<Database['public']['Tables']['appointments']['Insert']>
         Relationships: [
@@ -248,6 +254,93 @@ export type Database = {
             columns: ['client_package_id']
             isOneToOne: false
             referencedRelation: 'client_packages'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'appointments_criado_por_fkey'
+            columns: ['criado_por']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'appointments_status_alterado_por_fkey'
+            columns: ['status_alterado_por']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      barber_hours: {
+        Row: {
+          id: string
+          barber_id: string
+          /** 0 = domingo ... 6 = sábado */
+          dia_semana: number
+          hora_abertura: string // HH:MM:SS
+          hora_fechamento: string
+          almoco_inicio: string | null
+          almoco_fim: string | null
+          ativo: boolean
+          created_at: Timestamp
+        }
+        Insert: {
+          id?: string
+          barber_id: string
+          dia_semana: number
+          hora_abertura: string
+          hora_fechamento: string
+          almoco_inicio?: string | null
+          almoco_fim?: string | null
+          ativo?: boolean
+          created_at?: Timestamp
+        }
+        Update: Partial<Database['public']['Tables']['barber_hours']['Insert']>
+        Relationships: [
+          {
+            foreignKeyName: 'barber_hours_barber_id_fkey'
+            columns: ['barber_id']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      schedule_blocks: {
+        Row: {
+          id: string
+          /** null = barbearia inteira */
+          barber_id: string | null
+          inicio: Timestamp
+          fim: Timestamp
+          motivo: string
+          criado_por: string | null
+          created_at: Timestamp
+        }
+        Insert: {
+          id?: string
+          barber_id?: string | null
+          inicio: Timestamp
+          fim: Timestamp
+          motivo: string
+          criado_por?: string | null
+          created_at?: Timestamp
+        }
+        Update: Partial<Database['public']['Tables']['schedule_blocks']['Insert']>
+        Relationships: [
+          {
+            foreignKeyName: 'schedule_blocks_barber_id_fkey'
+            columns: ['barber_id']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'schedule_blocks_criado_por_fkey'
+            columns: ['criado_por']
+            isOneToOne: false
+            referencedRelation: 'profiles'
             referencedColumns: ['id']
           },
         ]
@@ -299,7 +392,7 @@ export type Database = {
       consultar_convite: { Args: { p_token: string }; Returns: { primeiro_nome: string }[] }
       aceitar_convite: { Args: { p_token: string }; Returns: string }
       garantir_meu_perfil: { Args: never; Returns: Database['public']['Tables']['profiles']['Row'] }
-      listar_barbeiros: { Args: never; Returns: { id: string; nome_completo: string }[] }
+      listar_barbeiros: { Args: never; Returns: { id: string; nome_completo: string; atende: boolean }[] }
       vender_pacote: {
         Args: {
           p_client_id: string
@@ -348,6 +441,26 @@ export type Database = {
           estorno_de: string | null
         }[]
       }
+      horarios_disponiveis: {
+        Args: { p_service_id: string; p_data_inicio: DateString; p_data_fim: DateString; p_barber_id?: string | null }
+        Returns: { data: DateString; inicio: Timestamp; fim: Timestamp; barber_id: string }[]
+      }
+      agendar_horario: {
+        Args: {
+          p_service_id: string
+          p_inicio: Timestamp
+          p_barber_id?: string | null
+          p_modo?: 'auto' | 'pacote' | 'avulso'
+          p_client_id?: string | null
+          p_observacao?: string | null
+        }
+        Returns: string
+      }
+      cancelar_agendamento: { Args: { p_appointment_id: string }; Returns: undefined }
+      finalizar_agendamento: {
+        Args: { p_appointment_id: string; p_status: Database['public']['Enums']['status_agendamento'] }
+        Returns: undefined
+      }
       expirar_pacotes_vencidos: { Args: never; Returns: number }
     }
     Enums: {
@@ -373,4 +486,7 @@ export type Profile = Tables<'profiles'>
 export type UserRole = Enums<'user_role'>
 export type FormaPagamento = Enums<'forma_pagamento'>
 export type StatusPacote = Enums<'status_pacote'>
+export type StatusAgendamento = Enums<'status_agendamento'>
+export type TipoAgendamento = Enums<'tipo_agendamento'>
+export type HorarioLivre = PublicSchema['Functions']['horarios_disponiveis']['Returns'][number]
 export type ItemHistorico = PublicSchema['Functions']['historico_servicos']['Returns'][number]

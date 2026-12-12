@@ -140,6 +140,7 @@ on conflict (id) do nothing;
 
 -- -----------------------------------------------------------------------------
 -- Agendamentos de exemplo (amanhã) — o de pacote reserva 1 crédito via trigger
+-- (inseridos direto, como a equipe faria; o app usa a RPC agendar_horario)
 -- -----------------------------------------------------------------------------
 insert into public.appointments (id, client_id, barber_id, service_id, client_package_id,
                                  data_hora_inicio, data_hora_fim, tipo)
@@ -163,4 +164,38 @@ select '60000000-0000-4000-8000-000000000002', c.id, b.id,
 from public.profiles c, public.profiles b
 where c.auth_user_id = '00000000-0000-4000-8000-000000000102'
   and b.auth_user_id = '00000000-0000-4000-8000-000000000001'
+on conflict (id) do nothing;
+
+-- -----------------------------------------------------------------------------
+-- Expediente (0 = domingo ... 6 = sábado) e folgas
+--   Rafael: ter a sáb, 09:00–19:00, almoço 12:00–13:00
+--   Diego:  seg a sáb, 10:00–20:00, almoço 13:00–14:00
+-- -----------------------------------------------------------------------------
+insert into public.barber_hours (barber_id, dia_semana, hora_abertura, hora_fechamento, almoco_inicio, almoco_fim, ativo)
+select p.id, d.dia, time '09:00', time '19:00', time '12:00', time '13:00', d.dia between 2 and 6
+from public.profiles p cross join generate_series(0, 6) as d (dia)
+where p.auth_user_id = '00000000-0000-4000-8000-000000000001'
+on conflict (barber_id, dia_semana) do nothing;
+
+insert into public.barber_hours (barber_id, dia_semana, hora_abertura, hora_fechamento, almoco_inicio, almoco_fim, ativo)
+select p.id, d.dia, time '10:00', time '20:00', time '13:00', time '14:00', d.dia between 1 and 6
+from public.profiles p cross join generate_series(0, 6) as d (dia)
+where p.auth_user_id = '00000000-0000-4000-8000-000000000002'
+on conflict (barber_id, dia_semana) do nothing;
+
+-- Diego de folga daqui a 5 dias; barbearia fechada no Natal
+insert into public.schedule_blocks (id, barber_id, inicio, fim, motivo)
+select '70000000-0000-4000-8000-000000000001', p.id,
+       (public.hoje_sp() + 5)::timestamp at time zone 'America/Sao_Paulo',
+       (public.hoje_sp() + 6)::timestamp at time zone 'America/Sao_Paulo',
+       'Folga'
+from public.profiles p
+where p.auth_user_id = '00000000-0000-4000-8000-000000000002'
+on conflict (id) do nothing;
+
+insert into public.schedule_blocks (id, barber_id, inicio, fim, motivo)
+values ('70000000-0000-4000-8000-000000000002', null,
+        make_date(extract(year from public.hoje_sp())::integer, 12, 25)::timestamp at time zone 'America/Sao_Paulo',
+        make_date(extract(year from public.hoje_sp())::integer, 12, 26)::timestamp at time zone 'America/Sao_Paulo',
+        'Natal')
 on conflict (id) do nothing;

@@ -1,42 +1,111 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Suspense } from 'react'
-import { CalendarPlus, History, Package, Scissors } from 'lucide-react'
+import { CalendarClock, CalendarPlus, History, Package, Scissors } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { exigirPerfil } from '@/lib/auth'
-import { historicoDoCliente, pacotesDoCliente, servicosAtivos, type PacoteCliente } from '@/lib/dados'
-import { formatarMoeda } from '@/lib/format'
+import {
+  historicoDoCliente,
+  listarBarbeiros,
+  pacotesDoCliente,
+  proximosAgendamentos,
+  servicosAtivos,
+  type PacoteCliente,
+} from '@/lib/dados'
+import { HORAS_MINIMAS_CANCELAMENTO, MAX_AGENDAMENTOS_CLIENTE, podeClienteCancelar } from '@/lib/agenda'
+import { dataSP, formatarDataAmigavel, formatarHora, formatarMoeda } from '@/lib/format'
 import { Carregando } from '@/components/ui/carregando'
+import { Aviso } from '@/components/ui/form'
+import { CancelarAgendamento } from '@/components/agenda/cancelar-agendamento'
 import { BarraCreditos, DataPagamento, Validade } from '@/components/ui/creditos'
 import { ListaHistorico } from '@/components/ui/historico'
 
 export const metadata: Metadata = { title: 'Meus pacotes' }
 
-export default function ClienteHome() {
+export default function ClienteHome({ searchParams }: PageProps<'/app'>) {
   return (
     <Suspense fallback={<Carregando />}>
-      <Inicio />
+      <Inicio searchParams={searchParams} />
     </Suspense>
   )
 }
 
-async function Inicio() {
-  const profile = await exigirPerfil()
+async function Inicio({ searchParams }: Pick<PageProps<'/app'>, 'searchParams'>) {
+  const [profile, { aviso }] = await Promise.all([exigirPerfil(), searchParams])
   const supabase = await createClient()
   // RLS garante que só os dados do próprio cliente voltam
-  const [pacotes, historico] = await Promise.all([
+  const [pacotes, historico, proximos, barbeiros] = await Promise.all([
     pacotesDoCliente(supabase, profile.id),
     historicoDoCliente(supabase, profile.id, 50),
+    proximosAgendamentos(supabase, profile.id),
+    listarBarbeiros(supabase),
   ])
   const ativos = pacotes.filter((p) => p.status === 'ativo')
+  const nomeBarbeiro = (id: string) => barbeiros.find((b) => b.id === id)?.nome_completo ?? 'Barbeiro'
 
   return (
     <div className="space-y-8">
+      {aviso === 'agendado' && <Aviso tipo="sucesso">Horário agendado! Te esperamos na barbearia.</Aviso>}
+
       <section className="space-y-3">
         <h1 className="flex items-center gap-2 text-lg font-semibold">
+          <CalendarClock className="size-5 text-amber-400" aria-hidden />
+          Próximos horários
+        </h1>
+        {proximos.length ? (
+          <ul className="space-y-2">
+            {proximos.map((a) => {
+              const servico = a.services?.nome ?? 'Serviço'
+              const quando = `${formatarDataAmigavel(dataSP(a.data_hora_inicio))} às ${formatarHora(a.data_hora_inicio)}`
+              return (
+                <li key={a.id} className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold first-letter:uppercase">{quando}</p>
+                      <p className="text-sm text-zinc-400">
+                        {servico} com {nomeBarbeiro(a.barber_id)}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
+                        a.tipo === 'pacote' ? 'bg-amber-400/10 text-amber-400' : 'bg-zinc-800 text-zinc-300'
+                      }`}
+                    >
+                      {a.tipo === 'pacote' ? 'Pacote' : 'Avulso'}
+                    </span>
+                  </div>
+                  {podeClienteCancelar(a.data_hora_inicio) ? (
+                    <CancelarAgendamento id={a.id} descricao={`${servico} de ${quando.toLowerCase()}`} />
+                  ) : (
+                    <p className="text-xs text-zinc-500">
+                      Faltam menos de {HORAS_MINIMAS_CANCELAMENTO} horas: para cancelar, fale com a barbearia.
+                    </p>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
+          <p className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 text-sm text-zinc-500">
+            Nenhum horário marcado.
+          </p>
+        )}
+        {proximos.length < MAX_AGENDAMENTOS_CLIENTE && (
+          <Link
+            href="/app/agendar"
+            className="flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3.5 font-semibold text-zinc-950 transition hover:bg-amber-400 active:scale-[0.99]"
+          >
+            <CalendarPlus className="size-5" aria-hidden />
+            Agendar horário
+          </Link>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="flex items-center gap-2 text-lg font-semibold">
           <Package className="size-5 text-amber-400" aria-hidden />
           {ativos.length > 1 ? 'Meus pacotes' : 'Meu pacote'}
-        </h1>
+        </h2>
         {ativos.length ? ativos.map((p) => <CardPacote key={p.id} pacote={p} />) : <SemPacote />}
       </section>
 
@@ -75,7 +144,7 @@ async function SemPacote() {
   return (
     <div className="space-y-4 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5">
       <p className="text-sm text-zinc-400">
-        Você não tem pacote ativo no momento. Agende um serviço avulso ou peça ao seu barbeiro um pacote.
+        Você não tem pacote ativo no momento. Agende um serviço avulso ou peça um pacote ao seu barbeiro.
       </p>
       {servicos.length > 0 && (
         <ul className="divide-y divide-zinc-800 rounded-xl border border-zinc-800">
@@ -91,13 +160,6 @@ async function SemPacote() {
           ))}
         </ul>
       )}
-      <Link
-        href="/app/agendar"
-        className="flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3.5 font-semibold text-zinc-950 transition hover:bg-amber-400 active:scale-[0.99]"
-      >
-        <CalendarPlus className="size-5" aria-hidden />
-        Agendar horário
-      </Link>
     </div>
   )
 }

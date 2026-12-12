@@ -1,30 +1,7 @@
 import { z } from 'zod'
 import { hojeSP, reaisParaCentavos } from '@/lib/format'
 import { telefoneSchema } from '@/lib/validation/auth'
-
-/** Campo de formulário vazio ("") vira undefined antes de validar. */
-function opcional<T extends z.ZodType>(schema: T) {
-  return z.preprocess((v) => (v === '' || v === null ? undefined : v), schema.optional())
-}
-
-/** Campo hidden com JSON (listas dinâmicas montadas no client). */
-function json<T extends z.ZodType>(schema: T) {
-  return z
-    .string()
-    .transform((texto, ctx) => {
-      try {
-        return JSON.parse(texto) as unknown
-      } catch {
-        ctx.addIssue({ code: 'custom', message: 'Dados inválidos.' })
-        return z.NEVER
-      }
-    })
-    .pipe(schema)
-}
-
-const id = z.guid('Identificador inválido.')
-const dataISO = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data inválida.')
-const simNao = z.enum(['0', '1']).transform((v) => v === '1')
+import { dataISO, id, json, opcional, simNao } from '@/lib/validation/comum'
 
 const dinheiro = z
   .string()

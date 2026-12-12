@@ -120,3 +120,41 @@ export function formatarFormaPagamento(forma: keyof typeof FORMAS_PAGAMENTO) {
 export function formatarDias(dias: number) {
   return `${dias} ${dias === 1 ? 'dia' : 'dias'}`
 }
+
+const diaSemanaCurto = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', weekday: 'short' })
+const diaSemanaLongo = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', weekday: 'long' })
+
+function dataCalendarioUTC(dataISO: string) {
+  const [a, m, d] = dataISO.split('-').map(Number)
+  return new Date(Date.UTC(a, m - 1, d))
+}
+
+/** "AAAA-MM-DD" -> "sáb" / "sábado" (data de calendário, sem conversão de fuso). */
+export function formatarDiaSemana(dataISO: string, formato: 'curto' | 'longo' = 'curto') {
+  const f = formato === 'curto' ? diaSemanaCurto : diaSemanaLongo
+  return f.format(dataCalendarioUTC(dataISO)).replace('.', '')
+}
+
+/** "AAAA-MM-DD" -> "12/12" */
+export function formatarDiaMes(dataISO: string) {
+  const [, m, d] = dataISO.split('-')
+  return `${d}/${m}`
+}
+
+/** "AAAA-MM-DD" -> "Hoje" | "Amanhã" | "terça-feira, 15/12/2026" */
+export function formatarDataAmigavel(dataISO: string, hoje: string = hojeSP()) {
+  const diff = diasEntre(hoje, dataISO)
+  if (diff === 0) return 'Hoje'
+  if (diff === 1) return 'Amanhã'
+  return `${formatarDiaSemana(dataISO, 'longo')}, ${formatarData(dataISO)}`
+}
+
+/** Data de calendário (AAAA-MM-DD) de um timestamp no fuso da barbearia. */
+export function dataSP(valor: string | Date) {
+  return hojeSP(typeof valor === 'string' ? new Date(valor) : valor)
+}
+
+/** "09:00:00" -> "09:00" */
+export function formatarHorario(hhmmss: string | null | undefined) {
+  return hhmmss ? hhmmss.slice(0, 5) : ''
+}

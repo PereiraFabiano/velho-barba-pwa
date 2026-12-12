@@ -2,10 +2,11 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { LayoutDashboard, Package, Users } from 'lucide-react'
+import { CalendarDays, LayoutDashboard, Package, Users } from 'lucide-react'
 
 const ITENS = [
   { href: '/admin', rotulo: 'Painel', Icone: LayoutDashboard, exato: true },
+  { href: '/admin/agenda', rotulo: 'Agenda', Icone: CalendarDays, exato: false },
   { href: '/admin/clientes', rotulo: 'Clientes', Icone: Users, exato: false },
   { href: '/admin/pacotes', rotulo: 'Pacotes', Icone: Package, exato: false },
 ] as const
@@ -19,7 +20,7 @@ export function NavEquipe() {
       className="fixed inset-x-0 bottom-0 z-20 border-t border-zinc-800 bg-zinc-950/95 backdrop-blur"
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
-      <ul className="mx-auto grid max-w-3xl grid-cols-3">
+      <ul className="mx-auto grid max-w-3xl grid-cols-4">
         {ITENS.map(({ href, rotulo, Icone, exato }) => {
           const ativo = exato ? pathname === href : pathname.startsWith(href)
           return (

@@ -103,3 +103,40 @@ export async function historicoDoCliente(supabase: SupabaseServer, clientId: str
     'historico',
   )
 }
+
+// --- Agenda -----------------------------------------------------------------------
+
+/** Barbeiros ativos (via RPC: clientes não leem profiles da equipe). */
+export async function listarBarbeiros(supabase: SupabaseServer) {
+  return exigir(await supabase.rpc('listar_barbeiros'), 'barbeiros')
+}
+
+/** Horários livres por (horário, barbeiro). barberId nulo = todos. */
+export async function horariosLivres(
+  supabase: SupabaseServer,
+  { serviceId, de, ate, barberId }: { serviceId: string; de: string; ate: string; barberId?: string | null },
+) {
+  return exigir(
+    await supabase.rpc('horarios_disponiveis', {
+      p_service_id: serviceId,
+      p_data_inicio: de,
+      p_data_fim: ate,
+      p_barber_id: barberId ?? null,
+    }),
+    'horarios_disponiveis',
+  )
+}
+
+/** Próximos agendamentos em aberto do cliente (RLS: só os dele). */
+export async function proximosAgendamentos(supabase: SupabaseServer, clientId: string) {
+  return exigir(
+    await supabase
+      .from('appointments')
+      .select('id, data_hora_inicio, data_hora_fim, tipo, barber_id, services(nome)')
+      .eq('client_id', clientId)
+      .eq('status', 'agendado')
+      .gte('data_hora_fim', new Date().toISOString())
+      .order('data_hora_inicio'),
+    'proximos_agendamentos',
+  )
+}
