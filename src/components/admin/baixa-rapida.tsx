@@ -5,6 +5,7 @@ import { CheckCircle2, Loader2, Scissors, Undo2 } from 'lucide-react'
 import { estornarAction, registrarAtendimentoAction } from '@/lib/actions/pacotes'
 import { gerarUuid } from '@/lib/uuid'
 import { Aviso } from '@/components/ui/form'
+import { MENSAGEM_OFFLINE, useOnline } from '@/lib/conexao'
 
 type ServicoBaixa = { service_id: string; nome: string; disponivel: number; reservada: number }
 
@@ -21,11 +22,13 @@ export function BaixaRapida({ pacoteId, servicos }: { pacoteId: string; servicos
   const [ultimo, setUltimo] = useState<{ logId: string; nome: string } | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const travado = useRef(false)
+  const online = useOnline()
   /** request_id ainda não confirmado pelo servidor, por serviço (reutilizado em nova tentativa). */
   const tentativa = useRef<{ serviceId: string; requestId: string } | null>(null)
 
   function registrar(s: ServicoBaixa) {
     if (travado.current) return
+    if (!navigator.onLine) return setErro(MENSAGEM_OFFLINE)
     travado.current = true
     setErro(null)
     setEmAndamento(s.service_id)
@@ -60,6 +63,7 @@ export function BaixaRapida({ pacoteId, servicos }: { pacoteId: string; servicos
 
   function desfazer() {
     if (!ultimo || travado.current) return
+    if (!navigator.onLine) return setErro(MENSAGEM_OFFLINE)
     travado.current = true
     const alvo = ultimo
     startTransition(async () => {
@@ -91,7 +95,7 @@ export function BaixaRapida({ pacoteId, servicos }: { pacoteId: string; servicos
           <button
             type="button"
             onClick={desfazer}
-            disabled={pendente}
+            disabled={pendente || !online}
             className="flex items-center gap-1.5 rounded-lg border border-emerald-500/40 px-3 py-2 font-medium text-emerald-200 transition active:scale-95 disabled:opacity-50"
           >
             <Undo2 className="size-4" aria-hidden />
@@ -110,7 +114,7 @@ export function BaixaRapida({ pacoteId, servicos }: { pacoteId: string; servicos
                 key={s.service_id}
                 type="button"
                 onClick={() => registrar(s)}
-                disabled={pendente}
+                disabled={pendente || !online}
                 className="flex min-h-20 flex-col items-center justify-center gap-1 rounded-2xl bg-amber-500 px-3 py-3 text-zinc-950 shadow-lg shadow-amber-500/10 transition active:scale-[0.97] disabled:opacity-60"
               >
                 <span className="flex items-center gap-2 text-base font-semibold leading-tight">

@@ -11,6 +11,8 @@ import type { StatusAgendamento } from '@/types/database'
 import { Carregando } from '@/components/ui/carregando'
 import { Aviso } from '@/components/ui/form'
 import { AcoesAgendamento } from '@/components/agenda/acoes-agendamento'
+import { BotaoWhatsApp } from '@/components/ui/whatsapp'
+import { mensagemLembrete } from '@/lib/whatsapp'
 import { SeletorData } from '@/components/agenda/seletor-data'
 
 export const metadata: Metadata = { title: 'Agenda' }
@@ -58,14 +60,21 @@ async function Agenda({ searchParams }: Pick<PageProps<'/admin/agenda'>, 'search
   let consulta = supabase
     .from('appointments')
     .select(
-      'id, data_hora_inicio, data_hora_fim, status, tipo, observacao, client_id, barber_id, service_id, client_package_id, services(nome), cliente:profiles!appointments_client_id_fkey(nome_completo, telefone)',
+      'id, data_hora_inicio, data_hora_fim, status, tipo, client_id, barber_id, service_id, client_package_id, services(nome), cliente:profiles!appointments_client_id_fkey(nome_completo, telefone)',
     )
     .gte('data_hora_inicio', inicio)
     .lt('data_hora_inicio', fim)
     .order('data_hora_inicio')
     .order('barber_id')
   if (barberId) consulta = consulta.eq('barber_id', barberId)
-  const agendamentos = exigir(await consulta, 'agenda_dia')
+  const doDia = exigir(await consulta, 'agenda_dia')
+
+  // Observação interna não é legível pela API (o cliente leria a dele): vem por RPC só da equipe.
+  const observacoes = doDia.length
+    ? exigir(await supabase.rpc('observacoes_agendamentos', { p_ids: doDia.map((a) => a.id) }), 'observacoes_agenda')
+    : []
+  const obsPorId = new Map(observacoes.map((o) => [o.id, o.observacao]))
+  const agendamentos = doDia.map((a) => ({ ...a, observacao: obsPorId.get(a.id) ?? null }))
 
   // Saldo atual (pacotes ativos) dos clientes do dia
   const clientes = [...new Set(agendamentos.map((a) => a.client_id))]
@@ -188,6 +197,7 @@ async function Agenda({ searchParams }: Pick<PageProps<'/admin/agenda'>, 'search
               mostrarBarbeiro={filtro === 'todos'}
               saldo={saldoDoCliente(a.client_id)}
               podeFinalizar={podeFinalizar(a.data_hora_inicio, hoje)}
+              hoje={hoje}
             />
           ))}
         </ul>
@@ -238,12 +248,14 @@ function CardAgendamento({
   mostrarBarbeiro,
   saldo,
   podeFinalizar,
+  hoje,
 }: {
   a: Agendamento
   barbeiro: string
   mostrarBarbeiro: boolean
   saldo: { nome: string; livres: number; reservados: number }[]
   podeFinalizar: boolean
+  hoje: string
 }) {
   const status = STATUS[a.status]
   const aberto = a.status === 'agendado'
@@ -303,6 +315,20 @@ function CardAgendamento({
           </p>
           {a.observacao && <p className="text-xs text-zinc-400 italic">“{a.observacao}”</p>}
         </div>
+        {aberto && (
+          <BotaoWhatsApp
+            compacto
+            rotulo={`Lembrete por WhatsApp para ${a.cliente?.nome_completo ?? 'o cliente'}`}
+            telefone={a.cliente?.telefone}
+            mensagem={mensagemLembrete({
+              cliente: a.cliente?.nome_completo ?? '',
+              inicio: a.data_hora_inicio,
+              servico: a.services?.nome ?? 'atendimento',
+              barbeiro,
+              hoje,
+            })}
+          />
+        )}
       </div>
       {aberto && <AcoesAgendamento id={a.id} podeFinalizar={podeFinalizar} />}
     </li>

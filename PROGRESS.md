@@ -39,7 +39,7 @@ Legenda: ✅ concluído · 🔄 em andamento · ⏳ pendente · ❓ decisão em 
 - ✅ Navegação inferior da equipe (Painel / Clientes / Pacotes)
 - ✅ Validação: `typecheck`, `lint`, `next build`; schema + seed + patch testados em PGlite (banco novo **e** atualização do banco da Fase 1)
   com cenários de modelo, migração, idempotência, reserva, conclusão automática, estorno e permissões
-- ⏳ Agendar `expirar_pacotes_vencidos()` com pg_cron (hoje a baixa rápida já recusa pacote vencido mesmo antes do job)
+- ✅ Agendar `expirar_pacotes_vencidos()` com pg_cron (Fase 4; exige a extensão habilitada)
 - ⏳ CRUD de serviços (admin)
 
 ## Fase 3 — Agendamento online (✅ concluída em 12/12/2026)
@@ -81,15 +81,57 @@ Legenda: ✅ concluído · 🔄 em andamento · ⏳ pendente · ❓ decisão em 
 - Cliente cancela até **2 h** antes; depois disso só a equipe
 - Bloqueio novo não cancela agendamentos já marcados no período (a equipe cancela manualmente se precisar)
 
-## Fase 4 — Polimento ⏳
+## Fase 4 — Painel do proprietário, PWA e revisão final (✅ concluída em 12/12/2026)
+- ✅ Banco (`patches/2026-12-12_painel-rls-revisao.sql`, espelhado no `schema.sql`; rodar **depois** do patch da agenda e **antes** do deploy do código):
+  - `appointments.valor_centavos`: preço do avulso congelado no agendamento (trigger `appointments_validar`), backfill dos avulsos existentes
+  - `painel_financeiro(inicio, fim)` (**só admin**): receita de pacotes (por `data_pagamento`, com quebra por forma de pagamento) x avulsos concluídos
+  - `valores_pacotes(cliente)` (admin ou o próprio cliente) e `observacoes_agendamentos(ids)` (só equipe)
+  - `pg_cron` agenda `expirar_pacotes_vencidos()` às 00:05 de São Paulo, se a extensão estiver habilitada
+- ✅ `/admin` (painel):
+  - **Hoje**: agendados (a fazer) x concluídos (+ faltas), quebra por barbeiro com medidor, próximos horários do dia e
+    **lembretes para amanhã**, cada um com botão de WhatsApp (mensagem de lembrete pronta)
+  - **Este mês**: pacotes ativos (sem contar vencidos), **clientes com 1 serviço restante** (soma dos pacotes ativos do cliente;
+    reserva conta como restante, marcado "já agendado") com WhatsApp de **renovação**, pacotes que **vencem em 7 dias** com WhatsApp de aviso
+  - **Receita recebida no mês** (pacotes x avulsos, % e formas de pagamento) — renderizada só para admin; o banco também recusa barbeiro
+- ✅ WhatsApp (`src/lib/whatsapp.ts` + `components/ui/whatsapp.tsx`): `https://wa.me/55...?text=` com mensagens de lembrete, renovação,
+  vencimento e contato; aparece no painel, em cada card da agenda e no perfil do cliente (renovação quando resta ≤ 1 serviço)
+- ✅ PWA:
+  - Banner discreto de instalação na área do cliente: `beforeinstallprompt` (Android/Chrome/Edge) com botão **Instalar**;
+    iOS/iPadOS com instruções **Compartilhar → Adicionar à Tela de Início**; some se instalado; "Agora não" silencia por 30 dias
+  - **Operações críticas exigem conexão**: faixa "Sem conexão" global; `BotaoEnviar` (agendar, vender, pré-cadastro, modelos,
+    expediente), baixa rápida, desfazer, estornar, concluir/falta/cancelar e cancelamento do cliente ficam travados offline
+    (`useOnline`) e checam `navigator.onLine` antes de chamar o servidor. O Service Worker ignora tudo que não é GET: não há fila
+    nem replay offline, então o saldo só muda com o servidor confirmando (baixa continua idempotente por `request_id`)
+- ✅ Revisão de RLS/privilégios (ver tabela abaixo)
+- ✅ README: guia de produção (Vercel + Supabase) com checklist pós-deploy
+- ✅ Validação: `typecheck`, `lint`, `next build` sem erros; SQL testado em PGlite (banco novo + patch 2×, e atualização de um banco da
+  Fase 3) com ~80 cenários: faturamento por papel, colunas protegidas, escrita direta negada para cliente/barbeiro/admin,
+  isolamento entre clientes, e regressão dos fluxos por RPC (agendar, cancelar, baixa, estorno, venda)
+- ⏳ Aplicar o patch no Supabase real e fazer o checklist do README no celular
 - ⏳ Recuperação de senha
-- ⏳ Notificações (lembrete de horário) — Web Push e/ou WhatsApp
-- ⏳ Relatórios (faturamento por forma de pagamento, pacotes vendidos)
+- ⏳ Notificações automáticas (Web Push / API do WhatsApp) — hoje o envio é manual pelo botão
+- ⏳ Relatório por período (hoje o painel mostra o mês corrente)
+
+### Revisão de segurança (RLS + privilégios) — 12/12/2026
+| Regra | Como é garantida |
+|---|---|
+| Cliente nunca altera saldo | `client_packages`, `client_package_credits`, `appointments` e `package_usage_logs` **sem INSERT/UPDATE/DELETE** para `authenticated` (equipe inclusive). Toda escrita é por RPC `security definer` que valida dono, saldo e horário |
+| Cliente não vê dados de outro | RLS por `app_profile_id()` em perfis, pacotes, créditos, agendamentos e histórico; barbeiros via `listar_barbeiros` (só nome); horários via `horarios_disponiveis` (sem dados de clientes) |
+| Barbeiro não vê faturamento | `client_packages.valor_pago_centavos` e `appointments.valor_centavos` **fora do GRANT de colunas**; receita só por `painel_financeiro` (admin) e valor por cliente só por `valores_pacotes` (admin ou o próprio cliente). Barbeiro continua vendendo pacote (informa o valor, não lê o histórico) |
+| Notas internas | `appointments.observacao` e `package_usage_logs.observacao` fora do GRANT (o cliente lia a nota do próprio agendamento pela API); equipe lê por `observacoes_agendamentos` / `historico_servicos` |
+| Histórico imutável | sem escrita pela API e sem DELETE de pacote/agendamento (antes o admin podia apagar pacote, e o `on delete cascade` levava o histórico junto) |
+| Já estava ok | roles só pelo admin (`profiles_guard`), `services` só admin, `anon` só lê serviços ativos e `consultar_convite`, expediente/folgas por dono ou admin |
+
+**Atenção ao criar colunas** em `client_packages`, `appointments` ou `package_usage_logs`: inclua-as no `grant select (...)` do schema/patch, senão a API não as lê.
+Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) ou pelo SQL Editor.
 
 ## Decisões em aberto ❓
 - ❓ **Falta (`nao_compareceu`) consome crédito?** Hoje a reserva é **liberada** (crédito volta). Mudar em `appointments_movimentar_creditos` se a barbearia preferir cobrar.
 - ❓ Antecedência mínima para agendar: adotado 30 min (cancelar: 2 h, conforme pedido). Confirmar com a barbearia.
-- ❓ Notificar o barbeiro quando um cliente agenda/cancela (Fase 4: push/WhatsApp).
+- ❓ Notificar o barbeiro quando um cliente agenda/cancela (push/WhatsApp automático).
+- ❓ Receita de pacotes conta pela `data_pagamento`, incluindo cadernetas migradas com pagamento no mês. Ok, ou excluir migrações?
+- ❓ "1 serviço restante" conta o crédito já reservado como restante (o último atendimento ainda vai acontecer). Ok?
+- ❓ Barbeiro deixou de ver o valor pago dos pacotes no perfil do cliente (só o admin vê). Ok?
 - ❓ Confirmação de e-mail obrigatória no Supabase Auth? (o app suporta os dois modos)
 - ❓ Estorno de consumo ligado a agendamento: o crédito volta, mas o agendamento continua `concluido` (histórico preservado). Ok?
 - ❓ Baixa rápida registra o barbeiro logado como quem atendeu. Precisa escolher outro barbeiro na hora?
@@ -102,3 +144,4 @@ Legenda: ✅ concluído · 🔄 em andamento · ⏳ pendente · ❓ decisão em 
 | 11/12/2026 | `patches/2026-12-11_corrige-perfil-apos-cadastro.sql`: GRANTs explícitos de tabela (cliente novo caía em `/login?erro=perfil` por `permission denied for table profiles`), `criar_profile_cliente`, trigger do Auth resiliente, RPC `garantir_meu_perfil`, backfill de usuários sem profile |
 | 12/12/2026 | `patches/2026-12-12_pacotes-creditos-migracao.sql`: `package_usage_logs.request_id`/`estorno_de`, INSERT direto em logs revogado, `vender_pacote` (vencimento explícito, sem prazo, `p_usados`), RPCs `salvar_modelo_pacote`, `registrar_atendimento`, `estornar_lancamento`, `historico_servicos` |
 | 12/12/2026 | `patches/2026-12-12_agenda-online.sql`: tabelas `barber_hours` e `schedule_blocks` (RLS + GRANTs), `appointments.criado_por/status_alterado_por/status_alterado_em`, `listar_barbeiros` com `atende`, RPCs `horarios_disponiveis`, `agendar_horario`, `cancelar_agendamento`, `finalizar_agendamento`, expediente padrão para a equipe |
+| 12/12/2026 | `patches/2026-12-12_painel-rls-revisao.sql`: `appointments.valor_centavos` (+ backfill), RPCs `painel_financeiro`, `valores_pacotes`, `observacoes_agendamentos`; escrita direta revogada em pacotes/créditos/agendamentos/histórico (policies de escrita removidas); privilégio por coluna escondendo valores e observações internas; job `pg_cron` de expiração |

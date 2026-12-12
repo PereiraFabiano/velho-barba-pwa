@@ -1,7 +1,8 @@
 'use client'
 
 import { useFormStatus } from 'react-dom'
-import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Loader2, WifiOff } from 'lucide-react'
+import { useOnline } from '@/lib/conexao'
 import type { ComponentProps, ReactNode } from 'react'
 
 type CampoProps = ComponentProps<'input'> & {
@@ -44,14 +45,17 @@ export function Campo({ label, name, erro, dica, className, ...props }: CampoPro
 
 export function BotaoEnviar({ children, textoCarregando }: { children: ReactNode; textoCarregando?: string }) {
   const { pending } = useFormStatus()
+  // Operações críticas exigem conexão (sem fila offline): o botão trava enquanto estiver offline.
+  const online = useOnline()
   return (
     <button
       type="submit"
-      disabled={pending}
+      disabled={pending || !online}
       className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3 font-semibold text-zinc-950 transition hover:bg-amber-400 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70"
     >
       {pending && <Loader2 className="size-4 animate-spin" aria-hidden />}
-      {pending ? (textoCarregando ?? 'Aguarde...') : children}
+      {!online && !pending && <WifiOff className="size-4" aria-hidden />}
+      {pending ? (textoCarregando ?? 'Aguarde...') : online ? children : 'Sem conexão'}
     </button>
   )
 }

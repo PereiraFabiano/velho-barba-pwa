@@ -158,3 +158,15 @@ export function dataSP(valor: string | Date) {
 export function formatarHorario(hhmmss: string | null | undefined) {
   return hhmmss ? hhmmss.slice(0, 5) : ''
 }
+
+const mesAno = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC', month: 'long', year: 'numeric' })
+
+/** "AAAA-MM-DD" -> "dezembro de 2026" */
+export function formatarMesAno(dataISO: string) {
+  return mesAno.format(dataCalendarioUTC(dataISO))
+}
+
+/** Primeiro dia do mês de uma data de calendário "AAAA-MM-DD". */
+export function inicioDoMes(dataISO: string) {
+  return `${dataISO.slice(0, 7)}-01`
+}

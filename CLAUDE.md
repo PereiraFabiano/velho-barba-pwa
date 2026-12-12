@@ -53,7 +53,8 @@ supabase/seed.sql      # dados 100% fictícios para desenvolvimento
 7. **Créditos**: `quantidade_usada + quantidade_reservada <= quantidade_total`, nunca negativos. Agendar com pacote **reserva**; concluir **consome** (reserva→usada); cancelar/faltar **libera** a reserva. Quando tudo é usado, o pacote vira `concluido` automaticamente (trigger).
 8. **Histórico imutável**: `package_usage_logs` é append-only (sem UPDATE/DELETE). Tipos: `consumo`, `estorno`, `migracao_inicial` (saldo trazido da caderneta).
 9. **Agenda**: um barbeiro não pode ter dois agendamentos `agendado` sobrepostos (exclusion constraint `appointments_sem_sobreposicao`). Agendamento `pacote` exige `client_package_id` do próprio cliente; `avulso` exige nulo.
-10. **Clientes não escrevem direto** em `appointments`/pacotes: toda escrita de cliente passa por RPCs `security definer` que validam saldo, dono e horário.
+10. **Ninguém escreve direto** em `appointments`, `client_packages`, `client_package_credits` e `package_usage_logs` (nem a equipe): toda escrita passa por RPCs `security definer` que validam saldo, dono e horário.
+11. **Faturamento só para admin**: `client_packages.valor_pago_centavos` e `appointments.valor_centavos` não são legíveis pela API (privilégio por coluna); use `painel_financeiro` / `valores_pacotes`. Observações internas (`appointments.observacao`, `package_usage_logs.observacao`) idem — equipe lê via `observacoes_agendamentos` / `historico_servicos`.
 
 ## Comandos
 - `npm run dev` — desenvolvimento
@@ -63,6 +64,7 @@ supabase/seed.sql      # dados 100% fictícios para desenvolvimento
 - Banco: colar `supabase/schema.sql` e depois `supabase/seed.sql` no SQL Editor do Supabase (ou `supabase db reset` com a CLI).
 
 ## Ao alterar o banco
+- Coluna nova em `client_packages`, `appointments` ou `package_usage_logs` precisa entrar no `grant select (...)` por coluna (schema + patch), senão a API não a lê.
 - **Sempre conceda privilégios de tabela explicitamente** (`grant ... to authenticated`) para toda tabela nova. Não dependa dos default privileges do projeto Supabase: sem o GRANT a API responde `permission denied` antes mesmo do RLS.
 - Banco já em produção/dev compartilhado: além de atualizar `schema.sql`, crie um script incremental idempotente em `supabase/patches/AAAA-MM-DD_descricao.sql`.
 - Nunca trate erro de consulta como "registro inexistente": logue `error.code`/`error.message` (ver `carregarPerfil` em `src/lib/auth.ts`).

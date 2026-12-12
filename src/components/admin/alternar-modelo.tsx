@@ -2,11 +2,13 @@
 
 import { useState, useTransition } from 'react'
 import { alternarModeloAction } from '@/lib/actions/pacotes'
+import { useOnline } from '@/lib/conexao'
 
 /** Switch ativo/inativo de um modelo de pacote. */
 export function AlternarModelo({ id, ativo, nome }: { id: string; ativo: boolean; nome: string }) {
   const [pendente, startTransition] = useTransition()
   const [erro, setErro] = useState<string | null>(null)
+  const online = useOnline()
 
   return (
     <div className="flex flex-col items-end gap-1">
@@ -15,7 +17,7 @@ export function AlternarModelo({ id, ativo, nome }: { id: string; ativo: boolean
         role="switch"
         aria-checked={ativo}
         aria-label={`${ativo ? 'Desativar' : 'Ativar'} ${nome}`}
-        disabled={pendente}
+        disabled={pendente || !online}
         onClick={() =>
           startTransition(async () => {
             setErro(null)

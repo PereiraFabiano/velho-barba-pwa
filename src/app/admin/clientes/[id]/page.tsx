@@ -5,6 +5,9 @@ import { Suspense } from 'react'
 import { z } from 'zod'
 import { Phone, PackagePlus, Smartphone, UserRoundX } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
+import { exigirPerfil } from '@/lib/auth'
+import { mensagemContato, mensagemRenovacao } from '@/lib/whatsapp'
+import { BotaoWhatsApp } from '@/components/ui/whatsapp'
 import { getSiteUrl } from '@/lib/supabase/env'
 import { exigir, historicoDoCliente, pacotesDoCliente, type PacoteCliente } from '@/lib/dados'
 import { formatarData, formatarFormaPagamento, formatarMoeda, formatarTelefone, primeiroNome } from '@/lib/format'
@@ -44,7 +47,7 @@ async function Perfil({ params, searchParams }: PageProps<'/admin/clientes/[id]'
   const [{ id }, { aviso }] = await Promise.all([params, searchParams])
   if (!z.guid().safeParse(id).success) notFound()
 
-  const supabase = await createClient()
+  const [supabase, eu] = await Promise.all([createClient(), exigirPerfil()])
   const [cliente, pacotes, historico] = await Promise.all([
     supabase
       .from('profiles')
@@ -52,7 +55,8 @@ async function Perfil({ params, searchParams }: PageProps<'/admin/clientes/[id]'
       .eq('id', id)
       .maybeSingle()
       .then((r) => exigir(r, 'cliente')),
-    pacotesDoCliente(supabase, id),
+    // Valor pago só para o admin (barbeiro não vê faturamento; o banco também não entrega a ele)
+    pacotesDoCliente(supabase, id, { comValores: eu.role === 'admin' }),
     historicoDoCliente(supabase, id),
   ])
   if (!cliente || cliente.role !== 'client') notFound()
@@ -60,6 +64,11 @@ async function Perfil({ params, searchParams }: PageProps<'/admin/clientes/[id]'
   const ativos = pacotes.filter((p) => p.status === 'ativo')
   const anteriores = pacotes.filter((p) => p.status !== 'ativo')
   const avisoAtual = typeof aviso === 'string' ? AVISOS[aviso] : undefined
+
+  // Restante = contratado − realizado (reservas contam: são atendimentos ainda por vir)
+  const restantes = ativos.flatMap((p) => p.creditos.map((c) => ({ servico: c.nome, quantidade: c.total - c.usada })))
+  const totalRestante = restantes.reduce((s, r) => s + r.quantidade, 0)
+  const pedirRenovacao = ativos.length > 0 && totalRestante <= 1
 
   return (
     <div className="space-y-6">
@@ -92,6 +101,16 @@ async function Perfil({ params, searchParams }: PageProps<'/admin/clientes/[id]'
             {!cliente.ativo && <span className="text-red-400">Cadastro inativo</span>}
           </div>
         </div>
+
+        <BotaoWhatsApp
+          telefone={cliente.telefone}
+          rotulo={pedirRenovacao ? 'Oferecer renovação no WhatsApp' : 'Mensagem no WhatsApp'}
+          mensagem={
+            pedirRenovacao
+              ? mensagemRenovacao({ cliente: cliente.nome_completo, pacote: ativos[0].nome, restantes })
+              : mensagemContato(cliente.nome_completo)
+          }
+        />
 
         {!cliente.auth_user_id && cliente.invite_token && (
           <ConviteCliente
@@ -152,7 +171,8 @@ async function Perfil({ params, searchParams }: PageProps<'/admin/clientes/[id]'
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-zinc-500">
-                  Pago em {formatarData(p.data_pagamento)} · {formatarMoeda(p.valor_pago_centavos)} ·{' '}
+                  Pago em {formatarData(p.data_pagamento)}
+                  {p.valor_pago_centavos !== null && ` · ${formatarMoeda(p.valor_pago_centavos)}`} ·{' '}
                   {p.creditos.map((c) => `${c.usada}/${c.total} ${c.nome}`).join(' · ')}
                 </p>
               </li>
@@ -174,7 +194,12 @@ function PacoteAtivo({ pacote }: { pacote: PacoteCliente }) {
         </div>
         <DataPagamento
           data={pacote.data_pagamento}
-          extra={`${formatarMoeda(pacote.valor_pago_centavos)} · ${formatarFormaPagamento(pacote.forma_pagamento)}`}
+          extra={[
+            pacote.valor_pago_centavos !== null ? formatarMoeda(pacote.valor_pago_centavos) : null,
+            formatarFormaPagamento(pacote.forma_pagamento),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         />
         <Validade vencimento={pacote.data_vencimento} />
       </div>

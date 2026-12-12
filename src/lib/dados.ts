@@ -59,31 +59,44 @@ export type PacoteCliente = {
   status: StatusPacote
   data_pagamento: string
   data_vencimento: string | null
-  valor_pago_centavos: number
+  /** null = quem consulta não pode ver valores (barbeiro) ou não foi pedido. */
+  valor_pago_centavos: number | null
   forma_pagamento: FormaPagamento
   creditos: Credito[]
 }
 
-/** Pacotes do cliente (todos os ciclos), mais recentes primeiro. */
-export async function pacotesDoCliente(supabase: SupabaseServer, clientId: string): Promise<PacoteCliente[]> {
-  const pacotes = exigir(
-    await supabase
+/**
+ * Pacotes do cliente (todos os ciclos), mais recentes primeiro.
+ * `comValores`: busca o valor pago pela RPC valores_pacotes (só o admin ou o próprio cliente recebem;
+ * a coluna não é legível direto pela API).
+ */
+export async function pacotesDoCliente(
+  supabase: SupabaseServer,
+  clientId: string,
+  { comValores = false }: { comValores?: boolean } = {},
+): Promise<PacoteCliente[]> {
+  const [pacotes, valores] = await Promise.all([
+    supabase
       .from('client_packages')
       .select(
-        'id, nome_pacote_snapshot, status, data_pagamento, data_vencimento, valor_pago_centavos, forma_pagamento, created_at, client_package_credits(service_id, quantidade_total, quantidade_usada, quantidade_reservada, services(nome))',
+        'id, nome_pacote_snapshot, status, data_pagamento, data_vencimento, forma_pagamento, created_at, client_package_credits(service_id, quantidade_total, quantidade_usada, quantidade_reservada, services(nome))',
       )
       .eq('client_id', clientId)
       .order('data_pagamento', { ascending: false })
-      .order('created_at', { ascending: false }),
-    'pacotes_cliente',
-  )
+      .order('created_at', { ascending: false })
+      .then((r) => exigir(r, 'pacotes_cliente')),
+    comValores
+      ? supabase.rpc('valores_pacotes', { p_client_id: clientId }).then((r) => exigir(r, 'valores_pacotes'))
+      : Promise.resolve([] as { id: string; valor_pago_centavos: number }[]),
+  ])
+  const valorPorId = new Map(valores.map((v) => [v.id, v.valor_pago_centavos]))
   return pacotes.map((p) => ({
     id: p.id,
     nome: p.nome_pacote_snapshot,
     status: p.status,
     data_pagamento: p.data_pagamento,
     data_vencimento: p.data_vencimento,
-    valor_pago_centavos: p.valor_pago_centavos,
+    valor_pago_centavos: valorPorId.get(p.id) ?? null,
     forma_pagamento: p.forma_pagamento,
     creditos: p.client_package_credits
       .map((c) => ({

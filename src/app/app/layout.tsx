@@ -2,6 +2,7 @@ import { Suspense, type ReactNode } from 'react'
 import { Cabecalho } from '@/components/cabecalho'
 import { Carregando } from '@/components/ui/carregando'
 import { requireRole } from '@/lib/auth'
+import { InstalarApp } from '@/components/instalar-app'
 
 export default function ClienteLayout({ children }: LayoutProps<'/app'>) {
   return (
@@ -18,7 +19,8 @@ async function AreaCliente({ children }: { children: ReactNode }) {
   return (
     <>
       <Cabecalho nome={profile.nome_completo} subtitulo="Área do cliente" />
-      <main className="mx-auto max-w-3xl px-5 py-6">{children}</main>
+      <main className="mx-auto max-w-3xl px-5 pt-6 pb-36">{children}</main>
+      <InstalarApp />
     </>
   )
 }

@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition } from 'react'
 import { Loader2, RotateCcw, X } from 'lucide-react'
 import { estornarAction } from '@/lib/actions/pacotes'
+import { MENSAGEM_OFFLINE, useOnline } from '@/lib/conexao'
 import { classeInput } from './controles'
 
 const MOTIVOS = ['Registrado por engano', 'Serviço não realizado', 'Cliente errado', 'Lançado em dobro']
@@ -14,9 +15,11 @@ export function Estornar({ logId, descricao }: { logId: string; descricao: strin
   const [erro, setErro] = useState<string | null>(null)
   const [pendente, startTransition] = useTransition()
   const travado = useRef(false)
+  const online = useOnline()
 
   function confirmar() {
     if (travado.current) return
+    if (!navigator.onLine) return setErro(MENSAGEM_OFFLINE)
     if (motivo.trim().length < 3) {
       setErro('Informe o motivo do estorno.')
       return
@@ -106,7 +109,7 @@ export function Estornar({ logId, descricao }: { logId: string; descricao: strin
         <button
           type="button"
           onClick={confirmar}
-          disabled={pendente}
+          disabled={pendente || !online}
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-red-500 px-4 py-3 font-semibold text-white transition hover:bg-red-400 active:scale-[0.99] disabled:opacity-60"
         >
           {pendente && <Loader2 className="size-4 animate-spin" aria-hidden />}

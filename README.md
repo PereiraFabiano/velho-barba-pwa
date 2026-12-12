@@ -13,4 +13,53 @@ Agendamento online e controle de pacotes para a barbearia (substitui as cadernet
 Logins de teste (senha `Teste@123`): `rafael.admin@example.com` (admin), `diego.barbeiro@example.com` (barbeiro), `lucas.cliente@example.com` (cliente).
 Convite de teste: http://localhost:3000/convite/convite-teste-joao-0001
 
+## Subindo para produção (Vercel + Supabase)
+
+### 1. Banco (Supabase)
+1. Crie um projeto **novo** para produção (região `South America (São Paulo)`), separado do de desenvolvimento.
+2. **Database → Extensions**: habilite `pg_cron` (expira pacotes vencidos toda madrugada; opcional, mas recomendado).
+   `pgcrypto` e `btree_gist` o próprio `schema.sql` habilita.
+3. **SQL Editor**: cole e rode `supabase/schema.sql`. **Não** rode o `seed.sql` (dados fictícios).
+   - Banco que já existia: rode só os `supabase/patches/` ainda não aplicados, **em ordem de data**.
+     Aplique os patches **antes** de publicar o código novo (o app da Fase 4 depende das RPCs do patch `painel-rls-revisao`).
+   - Se habilitou o `pg_cron` depois do schema, rode de novo `supabase/patches/2026-12-12_painel-rls-revisao.sql` para agendar o job.
+4. **Authentication → Providers → Email**: ative e-mail/senha. Decida se exige confirmação de e-mail (o app funciona nos dois modos).
+5. **Authentication → URL Configuration**: `Site URL = https://seu-dominio.com.br` e, em *Redirect URLs*,
+   `https://seu-dominio.com.br/auth/callback` (e `https://*.vercel.app/auth/callback` se for testar previews).
+6. **Authentication → SMTP**: configure um SMTP próprio (Resend, Brevo...). O SMTP padrão do Supabase tem limite baixo de envios.
+7. Primeiro administrador: cadastre-se pelo app em `/cadastro` e, no SQL Editor, promova a conta:
+   ```sql
+   update public.profiles set role = 'admin' where email = 'dono@seu-dominio.com.br';
+   ```
+   Para o segundo barbeiro: ele se cadastra e o admin roda o mesmo comando com `role = 'barber'`.
+   Depois, ajuste o expediente em **Agenda → Expediente e folgas**.
+
+### 2. App (Vercel)
+1. Suba o repositório para o GitHub e, na Vercel, **Add New → Project** → importe o repositório (framework detectado: Next.js).
+2. **Environment Variables** (Production; repita em Preview apontando para o Supabase de dev, se quiser):
+   | Variável | Valor |
+   |---|---|
+   | `NEXT_PUBLIC_SUPABASE_URL` | `https://<ref>.supabase.co` (Project Settings → API) |
+   | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | chave `sb_publishable_...` (ou a anon key legada) |
+   | `NEXT_PUBLIC_SITE_URL` | `https://seu-dominio.com.br` (sem barra no final) |
+
+   Nunca cadastre a `service_role` com prefixo `NEXT_PUBLIC_` (o app atual nem precisa dela).
+3. **Deploy**. Depois, em **Settings → Domains**, adicione o domínio e aponte o DNS como a Vercel indicar
+   (HTTPS é obrigatório para o PWA instalar e para o Service Worker funcionar — a Vercel já entrega).
+4. Variáveis `NEXT_PUBLIC_*` entram no build: mudou alguma, faça **Redeploy**.
+
+### 3. Conferência pós-deploy (5 min, no celular)
+- [ ] Login do admin cai em `/admin`; o painel mostra o card **Receita recebida no mês**. Login do barbeiro **não** mostra esse card.
+- [ ] Cadastrar um cliente da caderneta, ativar o pacote e abrir o convite pelo WhatsApp.
+- [ ] Pelo convite, criar a conta do cliente; em `/app`, agendar com crédito do pacote e ver a reserva no saldo.
+- [ ] Na agenda da equipe: botão do WhatsApp (lembrete), **Concluir atendimento** e o crédito consumido no perfil do cliente.
+- [ ] Android/Chrome: aparece o banner **Instalar**; iPhone/Safari: as instruções *Compartilhar → Adicionar à Tela de Início*.
+- [ ] Modo avião: aparece a faixa vermelha e os botões de agendar/baixa/venda ficam travados.
+- [ ] Lighthouse (aba *PWA/Best practices*) sem erros de manifest/Service Worker.
+
+### Atualizações futuras
+1. Mudança de banco: rode o novo patch de `supabase/patches/` no SQL Editor de produção **antes** do deploy.
+2. `git push` na branch de produção → a Vercel publica sozinha.
+3. Mudou `public/sw.js`? Suba a constante `VERSAO` para forçar a troca do cache nos aparelhos.
+
 Arquitetura, convenções e regras de negócio: [CLAUDE.md](./CLAUDE.md). Andamento: [PROGRESS.md](./PROGRESS.md).

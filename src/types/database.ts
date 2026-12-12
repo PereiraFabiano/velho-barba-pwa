@@ -121,6 +121,7 @@ export type Database = {
           nome_pacote_snapshot: string
           data_pagamento: DateString
           data_vencimento: DateString | null
+          /** Não legível pela API (privilégio por coluna) — use valores_pacotes / painel_financeiro. */
           valor_pago_centavos: number
           forma_pagamento: Database['public']['Enums']['forma_pagamento']
           status: Database['public']['Enums']['status_pacote']
@@ -209,6 +210,8 @@ export type Database = {
           criado_por: string | null
           status_alterado_por: string | null
           status_alterado_em: Timestamp | null
+          /** Não legível pela API (privilégio por coluna) — use painel_financeiro. */
+          valor_centavos: number | null
         }
         Insert: {
           id?: string
@@ -225,6 +228,7 @@ export type Database = {
           criado_por?: string | null
           status_alterado_por?: string | null
           status_alterado_em?: Timestamp | null
+          valor_centavos?: number | null
         }
         Update: Partial<Database['public']['Tables']['appointments']['Insert']>
         Relationships: [
@@ -462,6 +466,18 @@ export type Database = {
         Returns: undefined
       }
       expirar_pacotes_vencidos: { Args: never; Returns: number }
+      painel_financeiro: {
+        Args: { p_inicio: DateString; p_fim: DateString }
+        Returns: {
+          receita_pacotes_centavos: number
+          pacotes_vendidos: number
+          receita_avulsos_centavos: number
+          avulsos_concluidos: number
+          pacotes_por_forma: { [forma in Database['public']['Enums']['forma_pagamento']]?: { quantidade: number; total_centavos: number } }
+        }[]
+      }
+      valores_pacotes: { Args: { p_client_id: string }; Returns: { id: string; valor_pago_centavos: number }[] }
+      observacoes_agendamentos: { Args: { p_ids: string[] }; Returns: { id: string; observacao: string }[] }
     }
     Enums: {
       user_role: 'client' | 'barber' | 'admin'

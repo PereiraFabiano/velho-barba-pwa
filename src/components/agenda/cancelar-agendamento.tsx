@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition } from 'react'
 import { Loader2, X } from 'lucide-react'
 import { cancelarAgendamentoAction } from '@/lib/actions/agenda'
+import { MENSAGEM_OFFLINE, useOnline } from '@/lib/conexao'
 
 /** Cancelamento pelo cliente, com confirmação em 2 toques. O prazo é revalidado no banco. */
 export function CancelarAgendamento({ id, descricao }: { id: string; descricao: string }) {
@@ -10,9 +11,11 @@ export function CancelarAgendamento({ id, descricao }: { id: string; descricao: 
   const [erro, setErro] = useState<string | null>(null)
   const [pendente, startTransition] = useTransition()
   const travado = useRef(false)
+  const online = useOnline()
 
   function cancelar() {
     if (travado.current) return
+    if (!navigator.onLine) return setErro(MENSAGEM_OFFLINE)
     travado.current = true
     setErro(null)
     startTransition(async () => {
@@ -55,7 +58,7 @@ export function CancelarAgendamento({ id, descricao }: { id: string; descricao: 
         <button
           type="button"
           onClick={cancelar}
-          disabled={pendente}
+          disabled={pendente || !online}
           className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-red-500 px-3 py-2 text-sm font-semibold text-white transition active:scale-95 disabled:opacity-60"
         >
           {pendente && <Loader2 className="size-4 animate-spin" aria-hidden />}

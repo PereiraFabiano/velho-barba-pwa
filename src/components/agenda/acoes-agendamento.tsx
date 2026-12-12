@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition } from 'react'
 import { CheckCircle2, Loader2, UserX, X } from 'lucide-react'
 import { cancelarAgendamentoAction, finalizarAgendamentoAction } from '@/lib/actions/agenda'
+import { MENSAGEM_OFFLINE, useOnline } from '@/lib/conexao'
 
 type Acao = 'concluido' | 'nao_compareceu' | 'cancelado'
 
@@ -22,9 +23,11 @@ export function AcoesAgendamento({ id, podeFinalizar }: { id: string; podeFinali
   const [confirmando, setConfirmando] = useState<Exclude<Acao, 'concluido'> | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const travado = useRef(false)
+  const online = useOnline()
 
   function executar(acao: Acao) {
     if (travado.current) return
+    if (!navigator.onLine) return setErro(MENSAGEM_OFFLINE)
     travado.current = true
     setErro(null)
     setEmAndamento(acao)
@@ -54,7 +57,7 @@ export function AcoesAgendamento({ id, podeFinalizar }: { id: string; podeFinali
           <button
             type="button"
             onClick={() => executar(confirmando)}
-            disabled={pendente}
+            disabled={pendente || !online}
             className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-red-500 px-3 py-2.5 text-sm font-semibold text-white transition active:scale-95 disabled:opacity-60"
           >
             {pendente && <Loader2 className="size-4 animate-spin" aria-hidden />}
@@ -79,7 +82,7 @@ export function AcoesAgendamento({ id, podeFinalizar }: { id: string; podeFinali
         <button
           type="button"
           onClick={() => executar('concluido')}
-          disabled={pendente}
+          disabled={pendente || !online}
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3 font-semibold text-zinc-950 transition hover:bg-amber-400 active:scale-[0.99] disabled:opacity-60"
         >
           {emAndamento === 'concluido' ? (
