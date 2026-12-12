@@ -14,7 +14,7 @@ const senha = z
   .regex(/[A-Za-z]/, 'A senha deve conter ao menos uma letra.')
   .regex(/\d/, 'A senha deve conter ao menos um número.')
 
-const telefone = z
+export const telefoneSchema = z
   .string()
   .trim()
   .refine(telefoneValido, 'Informe um celular válido com DDD, ex.: (11) 98765-4321.')
@@ -36,7 +36,7 @@ export const loginSchema = z.object({
 export const cadastroSchema = z
   .object({
     nome_completo: nomeCompleto,
-    telefone,
+    telefone: telefoneSchema,
     email,
     senha,
     confirmar_senha: z.string(),

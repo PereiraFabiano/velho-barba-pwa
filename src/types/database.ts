@@ -264,19 +264,11 @@ export type Database = {
           data_hora: Timestamp
           observacao: string | null
           registrado_por: string | null
+          request_id: string | null
+          estorno_de: string | null
         }
-        Insert: {
-          id?: string
-          client_package_id: string
-          service_id: string
-          barber_id?: string | null
-          appointment_id?: string | null
-          tipo_movimentacao: Database['public']['Enums']['tipo_movimentacao']
-          quantidade?: number
-          data_hora?: Timestamp
-          observacao?: string | null
-          registrado_por?: string | null
-        }
+        // Escrita só via RPC (registrar_atendimento, estornar_lancamento, vender_pacote) e triggers
+        Insert: { [_ in never]: never }
         Update: { [_ in never]: never } // append-only
         Relationships: [
           {
@@ -318,8 +310,43 @@ export type Database = {
           p_itens?: Json | null
           p_validade_dias?: number | null
           p_data_pagamento?: DateString | null
+          p_data_vencimento?: DateString | null
+          p_sem_validade?: boolean
+          p_usados?: Json | null
         }
         Returns: string
+      }
+      salvar_modelo_pacote: {
+        Args: {
+          p_id: string | null
+          p_nome: string
+          p_descricao: string | null
+          p_preco_centavos: number
+          p_validade_dias: number | null
+          p_itens: Json
+        }
+        Returns: string
+      }
+      registrar_atendimento: {
+        Args: { p_client_package_id: string; p_service_id: string; p_request_id: string; p_observacao?: string | null }
+        Returns: string
+      }
+      estornar_lancamento: { Args: { p_log_id: string; p_motivo: string }; Returns: string }
+      historico_servicos: {
+        Args: { p_client_id: string; p_limite?: number }
+        Returns: {
+          id: string
+          tipo: Database['public']['Enums']['tipo_movimentacao'] | 'avulso'
+          data_hora: Timestamp
+          servico: string
+          barbeiro: string | null
+          quantidade: number
+          pacote: string | null
+          client_package_id: string | null
+          observacao: string | null
+          estornado: boolean
+          estorno_de: string | null
+        }[]
       }
       expirar_pacotes_vencidos: { Args: never; Returns: number }
     }
@@ -344,3 +371,6 @@ export type Enums<T extends keyof PublicSchema['Enums']> = PublicSchema['Enums']
 
 export type Profile = Tables<'profiles'>
 export type UserRole = Enums<'user_role'>
+export type FormaPagamento = Enums<'forma_pagamento'>
+export type StatusPacote = Enums<'status_pacote'>
+export type ItemHistorico = PublicSchema['Functions']['historico_servicos']['Returns'][number]

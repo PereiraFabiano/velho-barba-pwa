@@ -80,3 +80,43 @@ export function mascararTelefone(valor: string) {
 export function primeiroNome(nomeCompleto: string) {
   return nomeCompleto.trim().split(/\s+/)[0] ?? nomeCompleto
 }
+
+/** Data de hoje (AAAA-MM-DD) no fuso da barbearia — mesmo resultado de public.hoje_sp(). */
+export function hojeSP(agora: Date = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: FUSO_HORARIO }).format(agora)
+}
+
+/** Soma dias a uma data de calendário "AAAA-MM-DD" (sem efeito de fuso). */
+export function somarDias(dataISO: string, dias: number) {
+  const [a, m, d] = dataISO.split('-').map(Number)
+  const data = new Date(Date.UTC(a, m - 1, d + dias))
+  return data.toISOString().slice(0, 10)
+}
+
+/** Diferença em dias entre duas datas de calendário "AAAA-MM-DD" (fim - inicio). */
+export function diasEntre(inicioISO: string, fimISO: string) {
+  const [a1, m1, d1] = inicioISO.split('-').map(Number)
+  const [a2, m2, d2] = fimISO.split('-').map(Number)
+  return Math.round((Date.UTC(a2, m2 - 1, d2) - Date.UTC(a1, m1 - 1, d1)) / 86_400_000)
+}
+
+/** 15000 -> "150,00" (para preencher inputs de valor). */
+export function centavosParaReais(centavos: number) {
+  return (centavos / 100).toFixed(2).replace('.', ',')
+}
+
+export const FORMAS_PAGAMENTO = {
+  pix: 'Pix',
+  dinheiro: 'Dinheiro',
+  cartao_credito: 'Crédito',
+  cartao_debito: 'Débito',
+} as const
+
+export function formatarFormaPagamento(forma: keyof typeof FORMAS_PAGAMENTO) {
+  return FORMAS_PAGAMENTO[forma] ?? forma
+}
+
+/** "1 dia" / "30 dias" */
+export function formatarDias(dias: number) {
+  return `${dias} ${dias === 1 ? 'dia' : 'dias'}`
+}

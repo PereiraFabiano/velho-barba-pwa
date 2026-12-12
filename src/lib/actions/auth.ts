@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import type { AuthError } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 import { getSiteUrl } from '@/lib/supabase/env'
+import { mensagemRpc } from '@/lib/erros'
 import { caminhoSeguro, carregarPerfil, rotaInicialPorRole } from '@/lib/auth'
 import {
   cadastroSchema,
@@ -41,13 +42,6 @@ function valoresSemSenha(formData: FormData) {
     if (typeof v === 'string' && !k.includes('senha') && !k.startsWith('$')) valores[k] = v
   })
   return valores
-}
-
-/** Mensagens levantadas pelas nossas funções SQL (raise exception) são seguras para exibir. */
-function mensagemRpc(error: { code?: string; message: string }) {
-  return ['P0001', 'P0002', '42501'].includes(error.code ?? '')
-    ? error.message
-    : 'Não foi possível concluir. Tente novamente.'
 }
 
 type SupabaseServer = Awaited<ReturnType<typeof createClient>>
@@ -181,7 +175,7 @@ export async function aceitarConviteAction(_prev: FormState, formData: FormData)
 
   const supabase = await createClient()
   const { error } = await supabase.rpc('aceitar_convite', { p_token: token.data })
-  if (error) return { mensagem: mensagemRpc(error) }
+  if (error) return { mensagem: mensagemRpc(error, 'convite') }
 
   const { data: claims } = await supabase.auth.getClaims()
   const userId = claims?.claims?.sub
