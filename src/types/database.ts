@@ -1,0 +1,346 @@
+// Tipos do banco — espelham supabase/schema.sql.
+// Para regenerar a partir do projeto: npx supabase gen types typescript --project-id <id> > src/types/database.ts
+
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
+
+type Timestamp = string // ISO 8601 (timestamptz)
+type DateString = string // AAAA-MM-DD (date)
+
+export type Database = {
+  __InternalSupabase: {
+    PostgrestVersion: '12'
+  }
+  public: {
+    Tables: {
+      profiles: {
+        Row: {
+          id: string
+          auth_user_id: string | null
+          nome_completo: string
+          telefone: string | null
+          email: string | null
+          role: Database['public']['Enums']['user_role']
+          invite_token: string | null
+          ativo: boolean
+          created_at: Timestamp
+        }
+        Insert: {
+          id?: string
+          auth_user_id?: string | null
+          nome_completo: string
+          telefone?: string | null
+          email?: string | null
+          role?: Database['public']['Enums']['user_role']
+          invite_token?: string | null
+          ativo?: boolean
+          created_at?: Timestamp
+        }
+        Update: Partial<Database['public']['Tables']['profiles']['Insert']>
+        Relationships: []
+      }
+      services: {
+        Row: {
+          id: string
+          nome: string
+          duracao_minutos: number
+          preco_avulso_centavos: number
+          ativo: boolean
+          created_at: Timestamp
+        }
+        Insert: {
+          id?: string
+          nome: string
+          duracao_minutos?: number
+          preco_avulso_centavos?: number
+          ativo?: boolean
+          created_at?: Timestamp
+        }
+        Update: Partial<Database['public']['Tables']['services']['Insert']>
+        Relationships: []
+      }
+      package_templates: {
+        Row: {
+          id: string
+          nome: string
+          descricao: string | null
+          preco_centavos: number
+          tem_validade: boolean
+          validade_dias: number | null
+          ativo: boolean
+          created_at: Timestamp
+        }
+        Insert: {
+          id?: string
+          nome: string
+          descricao?: string | null
+          preco_centavos: number
+          tem_validade?: boolean
+          validade_dias?: number | null
+          ativo?: boolean
+          created_at?: Timestamp
+        }
+        Update: Partial<Database['public']['Tables']['package_templates']['Insert']>
+        Relationships: []
+      }
+      package_template_items: {
+        Row: {
+          id: string
+          template_id: string
+          service_id: string
+          quantidade: number
+        }
+        Insert: {
+          id?: string
+          template_id: string
+          service_id: string
+          quantidade: number
+        }
+        Update: Partial<Database['public']['Tables']['package_template_items']['Insert']>
+        Relationships: [
+          {
+            foreignKeyName: 'package_template_items_template_id_fkey'
+            columns: ['template_id']
+            isOneToOne: false
+            referencedRelation: 'package_templates'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'package_template_items_service_id_fkey'
+            columns: ['service_id']
+            isOneToOne: false
+            referencedRelation: 'services'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      client_packages: {
+        Row: {
+          id: string
+          client_id: string
+          template_id: string | null
+          nome_pacote_snapshot: string
+          data_pagamento: DateString
+          data_vencimento: DateString | null
+          valor_pago_centavos: number
+          forma_pagamento: Database['public']['Enums']['forma_pagamento']
+          status: Database['public']['Enums']['status_pacote']
+          registrado_por: string | null
+          created_at: Timestamp
+        }
+        Insert: {
+          id?: string
+          client_id: string
+          template_id?: string | null
+          nome_pacote_snapshot: string
+          data_pagamento?: DateString
+          data_vencimento?: DateString | null
+          valor_pago_centavos: number
+          forma_pagamento: Database['public']['Enums']['forma_pagamento']
+          status?: Database['public']['Enums']['status_pacote']
+          registrado_por?: string | null
+          created_at?: Timestamp
+        }
+        Update: Partial<Database['public']['Tables']['client_packages']['Insert']>
+        Relationships: [
+          {
+            foreignKeyName: 'client_packages_client_id_fkey'
+            columns: ['client_id']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'client_packages_template_id_fkey'
+            columns: ['template_id']
+            isOneToOne: false
+            referencedRelation: 'package_templates'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      client_package_credits: {
+        Row: {
+          id: string
+          client_package_id: string
+          service_id: string
+          quantidade_total: number
+          quantidade_usada: number
+          quantidade_reservada: number
+        }
+        Insert: {
+          id?: string
+          client_package_id: string
+          service_id: string
+          quantidade_total: number
+          quantidade_usada?: number
+          quantidade_reservada?: number
+        }
+        Update: Partial<Database['public']['Tables']['client_package_credits']['Insert']>
+        Relationships: [
+          {
+            foreignKeyName: 'client_package_credits_client_package_id_fkey'
+            columns: ['client_package_id']
+            isOneToOne: false
+            referencedRelation: 'client_packages'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'client_package_credits_service_id_fkey'
+            columns: ['service_id']
+            isOneToOne: false
+            referencedRelation: 'services'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      appointments: {
+        Row: {
+          id: string
+          client_id: string
+          barber_id: string
+          service_id: string
+          client_package_id: string | null
+          data_hora_inicio: Timestamp
+          data_hora_fim: Timestamp
+          status: Database['public']['Enums']['status_agendamento']
+          tipo: Database['public']['Enums']['tipo_agendamento']
+          observacao: string | null
+          created_at: Timestamp
+        }
+        Insert: {
+          id?: string
+          client_id: string
+          barber_id: string
+          service_id: string
+          client_package_id?: string | null
+          data_hora_inicio: Timestamp
+          data_hora_fim: Timestamp
+          status?: Database['public']['Enums']['status_agendamento']
+          tipo: Database['public']['Enums']['tipo_agendamento']
+          observacao?: string | null
+          created_at?: Timestamp
+        }
+        Update: Partial<Database['public']['Tables']['appointments']['Insert']>
+        Relationships: [
+          {
+            foreignKeyName: 'appointments_client_id_fkey'
+            columns: ['client_id']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'appointments_barber_id_fkey'
+            columns: ['barber_id']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'appointments_service_id_fkey'
+            columns: ['service_id']
+            isOneToOne: false
+            referencedRelation: 'services'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'appointments_client_package_id_fkey'
+            columns: ['client_package_id']
+            isOneToOne: false
+            referencedRelation: 'client_packages'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      package_usage_logs: {
+        Row: {
+          id: string
+          client_package_id: string
+          service_id: string
+          barber_id: string | null
+          appointment_id: string | null
+          tipo_movimentacao: Database['public']['Enums']['tipo_movimentacao']
+          quantidade: number
+          data_hora: Timestamp
+          observacao: string | null
+          registrado_por: string | null
+        }
+        Insert: {
+          id?: string
+          client_package_id: string
+          service_id: string
+          barber_id?: string | null
+          appointment_id?: string | null
+          tipo_movimentacao: Database['public']['Enums']['tipo_movimentacao']
+          quantidade?: number
+          data_hora?: Timestamp
+          observacao?: string | null
+          registrado_por?: string | null
+        }
+        Update: { [_ in never]: never } // append-only
+        Relationships: [
+          {
+            foreignKeyName: 'package_usage_logs_client_package_id_fkey'
+            columns: ['client_package_id']
+            isOneToOne: false
+            referencedRelation: 'client_packages'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'package_usage_logs_service_id_fkey'
+            columns: ['service_id']
+            isOneToOne: false
+            referencedRelation: 'services'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+    }
+    Views: { [_ in never]: never }
+    Functions: {
+      app_profile_id: { Args: never; Returns: string }
+      app_role: { Args: never; Returns: Database['public']['Enums']['user_role'] }
+      is_staff: { Args: never; Returns: boolean }
+      is_admin: { Args: never; Returns: boolean }
+      hoje_sp: { Args: never; Returns: DateString }
+      normalizar_telefone: { Args: { p_telefone: string }; Returns: string }
+      consultar_convite: { Args: { p_token: string }; Returns: { primeiro_nome: string }[] }
+      aceitar_convite: { Args: { p_token: string }; Returns: string }
+      garantir_meu_perfil: { Args: never; Returns: Database['public']['Tables']['profiles']['Row'] }
+      listar_barbeiros: { Args: never; Returns: { id: string; nome_completo: string }[] }
+      vender_pacote: {
+        Args: {
+          p_client_id: string
+          p_valor_pago_centavos: number
+          p_forma_pagamento: Database['public']['Enums']['forma_pagamento']
+          p_template_id?: string | null
+          p_nome_pacote?: string | null
+          p_itens?: Json | null
+          p_validade_dias?: number | null
+          p_data_pagamento?: DateString | null
+        }
+        Returns: string
+      }
+      expirar_pacotes_vencidos: { Args: never; Returns: number }
+    }
+    Enums: {
+      user_role: 'client' | 'barber' | 'admin'
+      forma_pagamento: 'pix' | 'dinheiro' | 'cartao_credito' | 'cartao_debito'
+      status_pacote: 'ativo' | 'expirado' | 'concluido'
+      tipo_movimentacao: 'consumo' | 'estorno' | 'migracao_inicial'
+      status_agendamento: 'agendado' | 'concluido' | 'cancelado' | 'nao_compareceu'
+      tipo_agendamento: 'pacote' | 'avulso'
+    }
+    CompositeTypes: { [_ in never]: never }
+  }
+}
+
+type PublicSchema = Database['public']
+
+export type Tables<T extends keyof PublicSchema['Tables']> = PublicSchema['Tables'][T]['Row']
+export type TablesInsert<T extends keyof PublicSchema['Tables']> = PublicSchema['Tables'][T]['Insert']
+export type TablesUpdate<T extends keyof PublicSchema['Tables']> = PublicSchema['Tables'][T]['Update']
+export type Enums<T extends keyof PublicSchema['Enums']> = PublicSchema['Enums'][T]
+
+export type Profile = Tables<'profiles'>
+export type UserRole = Enums<'user_role'>

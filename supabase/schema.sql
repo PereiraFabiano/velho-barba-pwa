@@ -1,0 +1,1044 @@
+-- =============================================================================
+-- Velho Barba — schema do banco (Supabase / PostgreSQL 15+)
+-- Rodar inteiro no SQL Editor do Supabase. Pode ser reexecutado com segurança
+-- (tipos, tabelas, policies e triggers são criados de forma idempotente).
+-- =============================================================================
+
+-- Fuso padrão da barbearia (afeta now()::date, exibição de timestamptz, etc.)
+alter database postgres set timezone to 'America/Sao_Paulo';
+set timezone to 'America/Sao_Paulo';
+
+create extension if not exists pgcrypto with schema extensions;
+create extension if not exists btree_gist with schema extensions;
+
+-- -----------------------------------------------------------------------------
+-- Tipos
+-- -----------------------------------------------------------------------------
+do $$ begin
+  create type public.user_role as enum ('client', 'barber', 'admin');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type public.forma_pagamento as enum ('pix', 'dinheiro', 'cartao_credito', 'cartao_debito');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type public.status_pacote as enum ('ativo', 'expirado', 'concluido');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type public.tipo_movimentacao as enum ('consumo', 'estorno', 'migracao_inicial');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type public.status_agendamento as enum ('agendado', 'concluido', 'cancelado', 'nao_compareceu');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type public.tipo_agendamento as enum ('pacote', 'avulso');
+exception when duplicate_object then null; end $$;
+
+-- -----------------------------------------------------------------------------
+-- Funções utilitárias sem dependência de tabelas
+-- -----------------------------------------------------------------------------
+
+-- Data de "hoje" no fuso da barbearia, independente do timezone da sessão.
+create or replace function public.hoje_sp()
+returns date
+language sql
+stable
+set search_path = ''
+as $$
+  select (now() at time zone 'America/Sao_Paulo')::date;
+$$;
+
+-- Mantém só dígitos e garante DDI 55 para números brasileiros (10 ou 11 dígitos).
+-- Ex.: '(11) 98765-4321' -> '5511987654321'
+create or replace function public.normalizar_telefone(p_telefone text)
+returns text
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  v_digitos text;
+begin
+  if p_telefone is null then
+    return null;
+  end if;
+  v_digitos := regexp_replace(p_telefone, '\D', '', 'g');
+  if v_digitos = '' then
+    return null;
+  end if;
+  if length(v_digitos) in (10, 11) then
+    v_digitos := '55' || v_digitos;
+  end if;
+  return v_digitos;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Tabelas
+-- -----------------------------------------------------------------------------
+create table if not exists public.profiles (
+  id             uuid primary key default gen_random_uuid(),
+  auth_user_id   uuid unique references auth.users (id) on delete set null,
+  nome_completo  text not null check (char_length(btrim(nome_completo)) between 2 and 120),
+  telefone       text check (telefone ~ '^55[0-9]{10,11}$'),
+  email          text check (email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
+  role           public.user_role not null default 'client',
+  invite_token   text unique check (char_length(invite_token) >= 16),
+  ativo          boolean not null default true,
+  created_at     timestamptz not null default now()
+);
+comment on column public.profiles.auth_user_id is 'Nulo enquanto o cliente pré-cadastrado (caderneta) não aceitar o convite.';
+comment on column public.profiles.telefone is 'Somente dígitos com DDI 55 (normalizado por trigger).';
+create index if not exists profiles_telefone_idx on public.profiles (telefone);
+create index if not exists profiles_email_idx on public.profiles (lower(email));
+create index if not exists profiles_role_idx on public.profiles (role) where ativo;
+
+create table if not exists public.services (
+  id                     uuid primary key default gen_random_uuid(),
+  nome                   text not null unique check (char_length(btrim(nome)) between 2 and 80),
+  duracao_minutos        integer not null default 60 check (duracao_minutos between 5 and 480),
+  preco_avulso_centavos  integer not null default 0 check (preco_avulso_centavos >= 0),
+  ativo                  boolean not null default true,
+  created_at             timestamptz not null default now()
+);
+
+create table if not exists public.package_templates (
+  id              uuid primary key default gen_random_uuid(),
+  nome            text not null check (char_length(btrim(nome)) between 2 and 120),
+  descricao       text,
+  preco_centavos  integer not null check (preco_centavos >= 0),
+  tem_validade    boolean not null default false,
+  validade_dias   integer,
+  ativo           boolean not null default true,
+  created_at      timestamptz not null default now(),
+  constraint package_templates_validade_ck check (
+    (tem_validade and validade_dias is not null and validade_dias > 0)
+    or (not tem_validade and validade_dias is null)
+  )
+);
+
+create table if not exists public.package_template_items (
+  id           uuid primary key default gen_random_uuid(),
+  template_id  uuid not null references public.package_templates (id) on delete cascade,
+  service_id   uuid not null references public.services (id) on delete restrict,
+  quantidade   integer not null check (quantidade > 0),
+  unique (template_id, service_id)
+);
+create index if not exists package_template_items_service_idx on public.package_template_items (service_id);
+
+create table if not exists public.client_packages (
+  id                    uuid primary key default gen_random_uuid(),
+  client_id             uuid not null references public.profiles (id) on delete restrict,
+  template_id           uuid references public.package_templates (id) on delete set null,
+  nome_pacote_snapshot  text not null check (char_length(btrim(nome_pacote_snapshot)) >= 2),
+  data_pagamento        date not null default public.hoje_sp(),
+  data_vencimento       date,
+  valor_pago_centavos   integer not null check (valor_pago_centavos >= 0),
+  forma_pagamento       public.forma_pagamento not null,
+  status                public.status_pacote not null default 'ativo',
+  registrado_por        uuid references public.profiles (id) on delete set null,
+  created_at            timestamptz not null default now(),
+  constraint client_packages_vencimento_ck check (data_vencimento is null or data_vencimento >= data_pagamento)
+);
+comment on column public.client_packages.template_id is 'Nulo quando o pacote foi montado sob medida na venda.';
+comment on column public.client_packages.data_vencimento is 'Nulo = sem trava de data (encerra quando os créditos acabarem).';
+create index if not exists client_packages_client_idx on public.client_packages (client_id, status);
+create index if not exists client_packages_template_idx on public.client_packages (template_id);
+
+create table if not exists public.client_package_credits (
+  id                    uuid primary key default gen_random_uuid(),
+  client_package_id     uuid not null references public.client_packages (id) on delete cascade,
+  service_id            uuid not null references public.services (id) on delete restrict,
+  quantidade_total      integer not null check (quantidade_total > 0),
+  quantidade_usada      integer not null default 0 check (quantidade_usada >= 0),
+  quantidade_reservada  integer not null default 0 check (quantidade_reservada >= 0),
+  unique (client_package_id, service_id),
+  constraint client_package_credits_saldo_ck check (quantidade_usada + quantidade_reservada <= quantidade_total)
+);
+create index if not exists client_package_credits_service_idx on public.client_package_credits (service_id);
+
+create table if not exists public.appointments (
+  id                 uuid primary key default gen_random_uuid(),
+  client_id          uuid not null references public.profiles (id) on delete restrict,
+  barber_id          uuid not null references public.profiles (id) on delete restrict,
+  service_id         uuid not null references public.services (id) on delete restrict,
+  client_package_id  uuid references public.client_packages (id) on delete restrict,
+  data_hora_inicio   timestamptz not null,
+  data_hora_fim      timestamptz not null,
+  status             public.status_agendamento not null default 'agendado',
+  tipo               public.tipo_agendamento not null,
+  observacao         text,
+  created_at         timestamptz not null default now(),
+  constraint appointments_periodo_ck check (data_hora_fim > data_hora_inicio),
+  constraint appointments_tipo_pacote_ck check ((tipo = 'pacote') = (client_package_id is not null)),
+  -- Um barbeiro não pode ter dois horários ATIVOS sobrepostos. '[)' permite 09:00-10:00 seguido de 10:00-11:00.
+  constraint appointments_sem_sobreposicao exclude using gist (
+    barber_id with =,
+    tstzrange(data_hora_inicio, data_hora_fim, '[)') with &&
+  ) where (status = 'agendado')
+);
+create index if not exists appointments_client_idx on public.appointments (client_id, data_hora_inicio desc);
+create index if not exists appointments_barber_idx on public.appointments (barber_id, data_hora_inicio);
+create index if not exists appointments_package_idx on public.appointments (client_package_id) where client_package_id is not null;
+
+create table if not exists public.package_usage_logs (
+  id                 uuid primary key default gen_random_uuid(),
+  client_package_id  uuid not null references public.client_packages (id) on delete cascade,
+  service_id         uuid not null references public.services (id) on delete restrict,
+  barber_id          uuid references public.profiles (id) on delete set null,
+  appointment_id     uuid references public.appointments (id) on delete set null,
+  tipo_movimentacao  public.tipo_movimentacao not null,
+  quantidade         integer not null default 1 check (quantidade > 0),
+  data_hora          timestamptz not null default now(),
+  observacao         text,
+  registrado_por     uuid references public.profiles (id) on delete set null
+);
+comment on table public.package_usage_logs is 'Histórico imutável (append-only) de movimentações de créditos.';
+create index if not exists package_usage_logs_package_idx on public.package_usage_logs (client_package_id, data_hora desc);
+
+-- -----------------------------------------------------------------------------
+-- Helpers de autorização (security definer: leem profiles sem recursão de RLS)
+-- -----------------------------------------------------------------------------
+create or replace function public.app_profile_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p.id
+  from public.profiles p
+  where p.auth_user_id = (select auth.uid()) and p.ativo
+$$;
+
+create or replace function public.app_role()
+returns public.user_role
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p.role
+  from public.profiles p
+  where p.auth_user_id = (select auth.uid()) and p.ativo
+$$;
+
+create or replace function public.is_staff()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(public.app_role() in ('barber', 'admin'), false)
+$$;
+
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(public.app_role() = 'admin', false)
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Triggers de profiles
+-- -----------------------------------------------------------------------------
+
+-- Normaliza telefone/e-mail e gera invite_token para clientes pré-cadastrados.
+create or replace function public.profiles_before_write()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.nome_completo := btrim(regexp_replace(new.nome_completo, '\s+', ' ', 'g'));
+  new.telefone := public.normalizar_telefone(new.telefone);
+  new.email := nullif(lower(btrim(new.email)), '');
+
+  if tg_op = 'INSERT' and new.auth_user_id is null and new.role = 'client' and new.invite_token is null then
+    new.invite_token := encode(extensions.gen_random_bytes(16), 'hex');
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists profiles_before_write on public.profiles;
+create trigger profiles_before_write
+  before insert or update on public.profiles
+  for each row execute function public.profiles_before_write();
+
+-- Impede escalonamento de privilégio por escrita direta via API.
+-- Funções security definer (owner = postgres) e a service_role não passam por aqui.
+create or replace function public.profiles_guard()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if current_user not in ('authenticated', 'anon') or public.is_admin() then
+    return new;
+  end if;
+
+  if tg_op = 'INSERT' then
+    if new.role <> 'client' or new.auth_user_id is not null then
+      raise exception 'Somente administradores podem cadastrar equipe ou vincular contas.'
+        using errcode = '42501';
+    end if;
+    return new;
+  end if;
+
+  if new.role is distinct from old.role then
+    raise exception 'Somente administradores podem alterar o perfil de acesso.' using errcode = '42501';
+  end if;
+  if new.auth_user_id is distinct from old.auth_user_id then
+    raise exception 'O vínculo de conta só pode ser feito pelo convite.' using errcode = '42501';
+  end if;
+  if not public.is_staff()
+     and (new.invite_token is distinct from old.invite_token or new.ativo is distinct from old.ativo) then
+    raise exception 'Operação não permitida.' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists profiles_guard on public.profiles;
+create trigger profiles_guard
+  before insert or update on public.profiles
+  for each row execute function public.profiles_guard();
+
+-- Cria (ou vincula via convite) o profile de um usuário do Auth. Idempotente.
+-- O role é SEMPRE 'client': metadados do usuário nunca definem permissão.
+create or replace function public.criar_profile_cliente(
+  p_user_id  uuid,
+  p_email    text,
+  p_meta     jsonb
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_token     text := nullif(btrim(p_meta ->> 'invite_token'), '');
+  v_nome      text := nullif(btrim(p_meta ->> 'nome_completo'), '');
+  v_telefone  text := public.normalizar_telefone(p_meta ->> 'telefone');
+  v_email     text := nullif(lower(btrim(p_email)), '');
+  v_profile   uuid;
+begin
+  select id into v_profile from public.profiles where auth_user_id = p_user_id;
+  if v_profile is not null then
+    return v_profile;
+  end if;
+
+  if v_telefone !~ '^55[0-9]{10,11}$' then
+    v_telefone := null;
+  end if;
+  -- Dados fora do padrão viram nulo em vez de impedir a criação do perfil
+  if v_email !~* '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
+    v_email := null;
+  end if;
+
+  if v_token is not null then
+    update public.profiles
+       set auth_user_id = p_user_id,
+           invite_token = null,
+           email = coalesce(v_email, email),
+           telefone = coalesce(telefone, v_telefone)
+     where invite_token = v_token
+       and auth_user_id is null
+       and role = 'client'
+       and ativo
+    returning id into v_profile;
+
+    if v_profile is not null then
+      return v_profile;
+    end if;
+  end if;
+
+  if v_nome is null or char_length(v_nome) < 2 then
+    v_nome := nullif(split_part(coalesce(v_email, ''), '@', 1), '');
+    if v_nome is null or char_length(v_nome) < 2 then
+      v_nome := 'Cliente';
+    end if;
+  end if;
+
+  insert into public.profiles (auth_user_id, nome_completo, telefone, email, role, ativo)
+  values (p_user_id, left(v_nome, 120), v_telefone, v_email, 'client', true)
+  on conflict (auth_user_id) do nothing
+  returning id into v_profile;
+
+  if v_profile is null then
+    select id into v_profile from public.profiles where auth_user_id = p_user_id;
+  end if;
+
+  return v_profile;
+end;
+$$;
+
+-- Trigger do Auth: nunca derruba o cadastro. Se falhar, registra um WARNING
+-- (visível em Logs > Postgres) e o app recria o perfil no primeiro login.
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  begin
+    perform public.criar_profile_cliente(new.id, new.email, new.raw_user_meta_data);
+  exception when others then
+    raise warning 'handle_new_user: falha ao criar profile de % (%): %', new.id, sqlstate, sqlerrm;
+  end;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- Retorna o profile ATIVO do usuário logado, criando-o se não existir.
+-- Retorna null se o profile existir mas estiver inativo (bloqueado pela barbearia).
+create or replace function public.garantir_meu_perfil()
+returns public.profiles
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid      uuid := auth.uid();
+  v_user     record;
+  v_profile  public.profiles%rowtype;
+begin
+  if v_uid is null then
+    raise exception 'É preciso estar logado.' using errcode = '42501';
+  end if;
+
+  select * into v_profile from public.profiles where auth_user_id = v_uid;
+
+  if not found then
+    select u.email, u.raw_user_meta_data into v_user from auth.users u where u.id = v_uid;
+    if not found then
+      raise exception 'Usuário não encontrado.' using errcode = 'P0002';
+    end if;
+    perform public.criar_profile_cliente(v_uid, v_user.email, v_user.raw_user_meta_data);
+    select * into v_profile from public.profiles where auth_user_id = v_uid;
+  end if;
+
+  if not v_profile.ativo then
+    return null;
+  end if;
+  return v_profile;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Convites (clientes migrados das cadernetas)
+-- -----------------------------------------------------------------------------
+
+-- Consulta pública e mínima: só o primeiro nome, para a tela de boas-vindas.
+create or replace function public.consultar_convite(p_token text)
+returns table (primeiro_nome text)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select split_part(p.nome_completo, ' ', 1)
+  from public.profiles p
+  where p.invite_token = p_token
+    and p.auth_user_id is null
+    and p.role = 'client'
+    and p.ativo
+    and char_length(p_token) >= 16
+$$;
+
+-- Para quem já está logado: vincula a conta atual ao perfil pré-cadastrado.
+-- Se a conta já tinha um profile "vazio" (sem pacotes/agendamentos), ele é descartado.
+create or replace function public.aceitar_convite(p_token text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid       uuid := auth.uid();
+  v_email     text;
+  v_convite   uuid;
+  v_atual     public.profiles%rowtype;
+begin
+  if v_uid is null then
+    raise exception 'É preciso estar logado para aceitar o convite.' using errcode = '42501';
+  end if;
+
+  select id into v_convite
+  from public.profiles
+  where invite_token = p_token and auth_user_id is null and role = 'client' and ativo
+  for update;
+
+  if v_convite is null then
+    raise exception 'Convite inválido ou já utilizado.' using errcode = 'P0002';
+  end if;
+
+  select * into v_atual from public.profiles where auth_user_id = v_uid for update;
+
+  if found then
+    if v_atual.role <> 'client'
+       or exists (select 1 from public.client_packages where client_id = v_atual.id)
+       or exists (select 1 from public.appointments where client_id = v_atual.id) then
+      raise exception 'Sua conta já possui histórico. Peça à barbearia para unificar os cadastros.'
+        using errcode = 'P0001';
+    end if;
+    delete from public.profiles where id = v_atual.id;
+  end if;
+
+  select email into v_email from auth.users where id = v_uid;
+
+  update public.profiles
+     set auth_user_id = v_uid,
+         invite_token = null,
+         email = coalesce(v_email, email),
+         telefone = coalesce(telefone, v_atual.telefone)
+   where id = v_convite;
+
+  return v_convite;
+end;
+$$;
+
+-- Lista pública (para clientes logados) de barbeiros ativos, sem expor contato.
+create or replace function public.listar_barbeiros()
+returns table (id uuid, nome_completo text)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p.id, p.nome_completo
+  from public.profiles p
+  where p.role in ('barber', 'admin') and p.ativo
+  order by p.nome_completo
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Venda de pacotes (snapshot)
+-- -----------------------------------------------------------------------------
+-- Copia nome e créditos no momento da venda. Mudanças futuras no modelo não
+-- afetam o pacote vendido.
+--   * Por modelo: p_template_id (p_itens/p_nome_pacote opcionais sobrescrevem).
+--   * Sob medida: p_template_id nulo + p_nome_pacote + p_itens
+--     (p_itens = '[{"service_id": "...", "quantidade": 2}, ...]').
+--   * Validade: p_validade_dias, ou a do modelo; nulo = sem trava de data.
+create or replace function public.vender_pacote(
+  p_client_id            uuid,
+  p_valor_pago_centavos  integer,
+  p_forma_pagamento      public.forma_pagamento,
+  p_template_id          uuid default null,
+  p_nome_pacote          text default null,
+  p_itens                jsonb default null,
+  p_validade_dias        integer default null,
+  p_data_pagamento       date default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_template      public.package_templates%rowtype;
+  v_nome          text;
+  v_validade      integer;
+  v_data_pgto     date := coalesce(p_data_pagamento, public.hoje_sp());
+  v_pacote        uuid;
+  v_qtd_itens     integer;
+begin
+  if not public.is_staff() then
+    raise exception 'Apenas a equipe pode vender pacotes.' using errcode = '42501';
+  end if;
+
+  if not exists (select 1 from public.profiles where id = p_client_id and ativo) then
+    raise exception 'Cliente não encontrado ou inativo.' using errcode = 'P0002';
+  end if;
+
+  if p_valor_pago_centavos is null or p_valor_pago_centavos < 0 then
+    raise exception 'Valor pago inválido.' using errcode = '22023';
+  end if;
+
+  if p_validade_dias is not null and p_validade_dias <= 0 then
+    raise exception 'A validade deve ser maior que zero.' using errcode = '22023';
+  end if;
+
+  if p_template_id is not null then
+    select * into v_template from public.package_templates where id = p_template_id;
+    if not found then
+      raise exception 'Modelo de pacote não encontrado.' using errcode = 'P0002';
+    end if;
+    v_nome := coalesce(nullif(btrim(p_nome_pacote), ''), v_template.nome);
+    v_validade := coalesce(p_validade_dias, case when v_template.tem_validade then v_template.validade_dias end);
+  else
+    v_nome := nullif(btrim(p_nome_pacote), '');
+    v_validade := p_validade_dias;
+    if v_nome is null then
+      raise exception 'Informe o nome do pacote personalizado.' using errcode = '22023';
+    end if;
+    if p_itens is null then
+      raise exception 'Informe os serviços do pacote personalizado.' using errcode = '22023';
+    end if;
+  end if;
+
+  insert into public.client_packages (
+    client_id, template_id, nome_pacote_snapshot, data_pagamento, data_vencimento,
+    valor_pago_centavos, forma_pagamento, status, registrado_por
+  ) values (
+    p_client_id, p_template_id, v_nome, v_data_pgto,
+    case when v_validade is not null then v_data_pgto + v_validade end,
+    p_valor_pago_centavos, p_forma_pagamento, 'ativo', public.app_profile_id()
+  )
+  returning id into v_pacote;
+
+  if p_itens is not null then
+    insert into public.client_package_credits (client_package_id, service_id, quantidade_total)
+    select v_pacote, i.service_id, sum(i.quantidade)
+    from jsonb_to_recordset(p_itens) as i (service_id uuid, quantidade integer)
+    join public.services s on s.id = i.service_id and s.ativo
+    where i.quantidade > 0
+    group by i.service_id;
+  else
+    insert into public.client_package_credits (client_package_id, service_id, quantidade_total)
+    select v_pacote, it.service_id, it.quantidade
+    from public.package_template_items it
+    where it.template_id = p_template_id;
+  end if;
+
+  get diagnostics v_qtd_itens = row_count;
+  if v_qtd_itens = 0 then
+    raise exception 'O pacote precisa ter ao menos um serviço ativo.' using errcode = '22023';
+  end if;
+  if p_itens is not null and v_qtd_itens <> (
+    select count(distinct i.service_id)
+    from jsonb_to_recordset(p_itens) as i (service_id uuid, quantidade integer)
+  ) then
+    raise exception 'Há serviços inválidos, inativos ou com quantidade zero no pacote.' using errcode = '22023';
+  end if;
+
+  return v_pacote;
+end;
+$$;
+
+-- Marca como expirados os pacotes vencidos. Agendar diariamente via pg_cron:
+--   select cron.schedule('expirar-pacotes', '5 3 * * *', 'select public.expirar_pacotes_vencidos()');
+create or replace function public.expirar_pacotes_vencidos()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_total integer;
+begin
+  update public.client_packages
+     set status = 'expirado'
+   where status = 'ativo'
+     and data_vencimento is not null
+     and data_vencimento < public.hoje_sp();
+  get diagnostics v_total = row_count;
+  return v_total;
+end;
+$$;
+
+-- Encerra o pacote automaticamente quando todos os créditos foram consumidos
+-- (e reabre se um estorno devolver saldo).
+create or replace function public.sincronizar_status_pacote()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_esgotado boolean;
+begin
+  select not exists (
+    select 1 from public.client_package_credits c
+    where c.client_package_id = new.client_package_id
+      and c.quantidade_usada < c.quantidade_total
+  ) into v_esgotado;
+
+  update public.client_packages p
+     set status = case
+       when v_esgotado then 'concluido'::public.status_pacote
+       when p.data_vencimento is not null and p.data_vencimento < public.hoje_sp() then 'expirado'::public.status_pacote
+       else 'ativo'::public.status_pacote
+     end
+   where p.id = new.client_package_id
+     and p.status in ('ativo', 'concluido')
+     and p.status is distinct from (case when v_esgotado then 'concluido' else 'ativo' end)::public.status_pacote;
+
+  return null;
+end;
+$$;
+
+drop trigger if exists client_package_credits_status on public.client_package_credits;
+create trigger client_package_credits_status
+  after insert or update of quantidade_usada, quantidade_total on public.client_package_credits
+  for each row execute function public.sincronizar_status_pacote();
+
+-- -----------------------------------------------------------------------------
+-- Agendamentos: integridade e movimentação de créditos
+-- -----------------------------------------------------------------------------
+create or replace function public.appointments_validar()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_pacote           public.client_packages%rowtype;
+  v_checar_barbeiro  boolean;
+begin
+  if tg_op = 'UPDATE' then
+    if old.status <> 'agendado' and (
+         new.status is distinct from old.status
+      or new.data_hora_inicio is distinct from old.data_hora_inicio
+      or new.data_hora_fim is distinct from old.data_hora_fim
+      or new.barber_id is distinct from old.barber_id) then
+      raise exception 'Agendamento já finalizado não pode ser alterado.' using errcode = 'P0001';
+    end if;
+    if new.client_id is distinct from old.client_id
+       or new.service_id is distinct from old.service_id
+       or new.client_package_id is distinct from old.client_package_id
+       or new.tipo is distinct from old.tipo then
+      raise exception 'Para trocar cliente, serviço ou pacote, cancele e crie um novo agendamento.' using errcode = 'P0001';
+    end if;
+  else
+    if new.status <> 'agendado' then
+      raise exception 'Novos agendamentos devem começar com status "agendado".' using errcode = 'P0001';
+    end if;
+    if not exists (select 1 from public.services where id = new.service_id and ativo) then
+      raise exception 'Serviço inativo ou inexistente.' using errcode = 'P0002';
+    end if;
+    if not exists (select 1 from public.profiles where id = new.client_id and ativo) then
+      raise exception 'Cliente inativo ou inexistente.' using errcode = 'P0002';
+    end if;
+  end if;
+
+  if tg_op = 'INSERT' then
+    v_checar_barbeiro := true;
+  else
+    v_checar_barbeiro := new.barber_id is distinct from old.barber_id;
+  end if;
+
+  if v_checar_barbeiro
+     and not exists (
+       select 1 from public.profiles
+       where id = new.barber_id and role in ('barber', 'admin') and ativo
+     ) then
+    raise exception 'Barbeiro inválido.' using errcode = 'P0002';
+  end if;
+
+  if tg_op = 'INSERT' and new.tipo = 'pacote' then
+    select * into v_pacote from public.client_packages where id = new.client_package_id;
+    if not found or v_pacote.client_id <> new.client_id then
+      raise exception 'O pacote informado não pertence a este cliente.' using errcode = '42501';
+    end if;
+    if v_pacote.status <> 'ativo' then
+      raise exception 'Este pacote não está ativo.' using errcode = 'P0001';
+    end if;
+  end if;
+
+  if new.tipo = 'pacote' and new.status = 'agendado' then
+    select * into v_pacote from public.client_packages where id = new.client_package_id;
+    if v_pacote.data_vencimento is not null
+       and (new.data_hora_inicio at time zone 'America/Sao_Paulo')::date > v_pacote.data_vencimento then
+      raise exception 'O pacote vence em % — escolha uma data até o vencimento.',
+        to_char(v_pacote.data_vencimento, 'DD/MM/YYYY') using errcode = 'P0001';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists appointments_validar on public.appointments;
+create trigger appointments_validar
+  before insert or update on public.appointments
+  for each row execute function public.appointments_validar();
+
+-- Reserva ao agendar, consome ao concluir, libera ao cancelar/faltar.
+create or replace function public.appointments_movimentar_creditos()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_credito public.client_package_credits%rowtype;
+begin
+  if new.tipo <> 'pacote' then
+    return null;
+  end if;
+
+  select * into v_credito
+  from public.client_package_credits
+  where client_package_id = new.client_package_id and service_id = new.service_id
+  for update;
+
+  if tg_op = 'INSERT' then
+    if not found then
+      raise exception 'Este pacote não inclui o serviço escolhido.' using errcode = 'P0001';
+    end if;
+    if v_credito.quantidade_total - v_credito.quantidade_usada - v_credito.quantidade_reservada <= 0 then
+      raise exception 'Sem créditos disponíveis para este serviço no pacote.' using errcode = 'P0001';
+    end if;
+    update public.client_package_credits
+       set quantidade_reservada = quantidade_reservada + 1
+     where id = v_credito.id;
+    return null;
+  end if;
+
+  -- UPDATE: só interessa a saída do estado 'agendado'
+  if old.status = 'agendado' and new.status <> 'agendado' then
+    if new.status = 'concluido' then
+      update public.client_package_credits
+         set quantidade_reservada = quantidade_reservada - 1,
+             quantidade_usada = quantidade_usada + 1
+       where id = v_credito.id;
+
+      insert into public.package_usage_logs (
+        client_package_id, service_id, barber_id, appointment_id,
+        tipo_movimentacao, quantidade, observacao, registrado_por
+      ) values (
+        new.client_package_id, new.service_id, new.barber_id, new.id,
+        'consumo', 1, null, public.app_profile_id()
+      );
+    else
+      -- cancelado / nao_compareceu: devolve a reserva
+      update public.client_package_credits
+         set quantidade_reservada = quantidade_reservada - 1
+       where id = v_credito.id;
+    end if;
+  end if;
+
+  return null;
+end;
+$$;
+
+drop trigger if exists appointments_movimentar_creditos on public.appointments;
+create trigger appointments_movimentar_creditos
+  after insert or update of status on public.appointments
+  for each row execute function public.appointments_movimentar_creditos();
+
+-- -----------------------------------------------------------------------------
+-- Row Level Security
+-- -----------------------------------------------------------------------------
+alter table public.profiles               enable row level security;
+alter table public.services               enable row level security;
+alter table public.package_templates      enable row level security;
+alter table public.package_template_items enable row level security;
+alter table public.client_packages        enable row level security;
+alter table public.client_package_credits enable row level security;
+alter table public.appointments           enable row level security;
+alter table public.package_usage_logs     enable row level security;
+
+-- profiles ------------------------------------------------------------------
+drop policy if exists profiles_select on public.profiles;
+create policy profiles_select on public.profiles
+  for select to authenticated
+  using (auth_user_id = (select auth.uid()) or (select public.is_staff()));
+
+drop policy if exists profiles_insert on public.profiles;
+create policy profiles_insert on public.profiles
+  for insert to authenticated
+  with check ((select public.is_admin()) or ((select public.is_staff()) and role = 'client'));
+
+drop policy if exists profiles_update on public.profiles;
+create policy profiles_update on public.profiles
+  for update to authenticated
+  using (
+    auth_user_id = (select auth.uid())
+    or (select public.is_admin())
+    or ((select public.is_staff()) and role = 'client')
+  )
+  with check (
+    auth_user_id = (select auth.uid())
+    or (select public.is_admin())
+    or ((select public.is_staff()) and role = 'client')
+  );
+
+drop policy if exists profiles_delete on public.profiles;
+create policy profiles_delete on public.profiles
+  for delete to authenticated
+  using ((select public.is_admin()));
+
+-- services ------------------------------------------------------------------
+drop policy if exists services_select on public.services;
+create policy services_select on public.services
+  for select to anon, authenticated
+  using (ativo or (select public.is_staff()));
+
+drop policy if exists services_admin_write on public.services;
+create policy services_admin_write on public.services
+  for all to authenticated
+  using ((select public.is_admin()))
+  with check ((select public.is_admin()));
+
+-- package_templates ---------------------------------------------------------
+drop policy if exists package_templates_select on public.package_templates;
+create policy package_templates_select on public.package_templates
+  for select to authenticated
+  using (ativo or (select public.is_staff()));
+
+drop policy if exists package_templates_staff_write on public.package_templates;
+create policy package_templates_staff_write on public.package_templates
+  for all to authenticated
+  using ((select public.is_staff()))
+  with check ((select public.is_staff()));
+
+-- package_template_items ----------------------------------------------------
+drop policy if exists package_template_items_select on public.package_template_items;
+create policy package_template_items_select on public.package_template_items
+  for select to authenticated
+  using (
+    (select public.is_staff())
+    or exists (select 1 from public.package_templates t where t.id = template_id and t.ativo)
+  );
+
+drop policy if exists package_template_items_staff_write on public.package_template_items;
+create policy package_template_items_staff_write on public.package_template_items
+  for all to authenticated
+  using ((select public.is_staff()))
+  with check ((select public.is_staff()));
+
+-- client_packages -----------------------------------------------------------
+drop policy if exists client_packages_select on public.client_packages;
+create policy client_packages_select on public.client_packages
+  for select to authenticated
+  using (client_id = (select public.app_profile_id()) or (select public.is_staff()));
+
+drop policy if exists client_packages_staff_insert on public.client_packages;
+create policy client_packages_staff_insert on public.client_packages
+  for insert to authenticated
+  with check ((select public.is_staff()));
+
+drop policy if exists client_packages_staff_update on public.client_packages;
+create policy client_packages_staff_update on public.client_packages
+  for update to authenticated
+  using ((select public.is_staff()))
+  with check ((select public.is_staff()));
+
+drop policy if exists client_packages_admin_delete on public.client_packages;
+create policy client_packages_admin_delete on public.client_packages
+  for delete to authenticated
+  using ((select public.is_admin()));
+
+-- client_package_credits ----------------------------------------------------
+drop policy if exists client_package_credits_select on public.client_package_credits;
+create policy client_package_credits_select on public.client_package_credits
+  for select to authenticated
+  using (
+    (select public.is_staff())
+    or exists (
+      select 1 from public.client_packages p
+      where p.id = client_package_id and p.client_id = (select public.app_profile_id())
+    )
+  );
+
+drop policy if exists client_package_credits_staff_write on public.client_package_credits;
+create policy client_package_credits_staff_write on public.client_package_credits
+  for all to authenticated
+  using ((select public.is_staff()))
+  with check ((select public.is_staff()));
+
+-- appointments --------------------------------------------------------------
+-- Clientes só leem; agendamento/cancelamento do cliente será via RPC (Fase 2).
+drop policy if exists appointments_select on public.appointments;
+create policy appointments_select on public.appointments
+  for select to authenticated
+  using (client_id = (select public.app_profile_id()) or (select public.is_staff()));
+
+drop policy if exists appointments_staff_insert on public.appointments;
+create policy appointments_staff_insert on public.appointments
+  for insert to authenticated
+  with check ((select public.is_staff()));
+
+drop policy if exists appointments_staff_update on public.appointments;
+create policy appointments_staff_update on public.appointments
+  for update to authenticated
+  using ((select public.is_staff()))
+  with check ((select public.is_staff()));
+
+drop policy if exists appointments_admin_delete on public.appointments;
+create policy appointments_admin_delete on public.appointments
+  for delete to authenticated
+  using ((select public.is_admin()));
+
+-- package_usage_logs (append-only) ------------------------------------------
+drop policy if exists package_usage_logs_select on public.package_usage_logs;
+create policy package_usage_logs_select on public.package_usage_logs
+  for select to authenticated
+  using (
+    (select public.is_staff())
+    or exists (
+      select 1 from public.client_packages p
+      where p.id = client_package_id and p.client_id = (select public.app_profile_id())
+    )
+  );
+
+drop policy if exists package_usage_logs_staff_insert on public.package_usage_logs;
+create policy package_usage_logs_staff_insert on public.package_usage_logs
+  for insert to authenticated
+  with check ((select public.is_staff()));
+
+-- -----------------------------------------------------------------------------
+-- Privilégios
+-- Concedidos EXPLICITAMENTE: não dependemos dos default privileges do projeto
+-- (sem eles, o RLS nem é avaliado e a API responde "permission denied").
+-- O RLS acima decide QUAIS linhas cada usuário enxerga.
+-- -----------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated, service_role;
+
+grant select, insert, update, delete on table
+  public.profiles, public.services, public.package_templates, public.package_template_items,
+  public.client_packages, public.client_package_credits, public.appointments
+to authenticated;
+grant select, insert on table public.package_usage_logs to authenticated;
+grant all on all tables in schema public to service_role;
+
+revoke all on public.profiles, public.package_templates, public.package_template_items,
+              public.client_packages, public.client_package_credits,
+              public.appointments, public.package_usage_logs
+  from anon;
+revoke insert, update, delete on public.services from anon;
+grant select on public.services to anon;
+
+-- Histórico é imutável para qualquer usuário da API.
+revoke update, delete, truncate on public.package_usage_logs from authenticated;
+
+-- Funções: ninguém executa por padrão; liberamos só o necessário.
+revoke execute on function
+  public.app_profile_id(), public.app_role(), public.is_staff(), public.is_admin(),
+  public.handle_new_user(), public.criar_profile_cliente(uuid, text, jsonb), public.garantir_meu_perfil(),
+  public.consultar_convite(text), public.aceitar_convite(text),
+  public.listar_barbeiros(),
+  public.vender_pacote(uuid, integer, public.forma_pagamento, uuid, text, jsonb, integer, date),
+  public.expirar_pacotes_vencidos(), public.sincronizar_status_pacote(),
+  public.appointments_validar(), public.appointments_movimentar_creditos()
+  from public, anon, authenticated;
+
+-- anon também precisa: policies de services (leitura pública) chamam is_staff(). Retornam nulo/false sem login.
+grant execute on function public.app_profile_id(), public.app_role(), public.is_staff(), public.is_admin()
+  to anon, authenticated;
+grant execute on function public.consultar_convite(text) to anon, authenticated;
+grant execute on function public.aceitar_convite(text) to authenticated;
+grant execute on function public.garantir_meu_perfil() to authenticated;
+grant execute on function public.listar_barbeiros() to authenticated;
+grant execute on function
+  public.vender_pacote(uuid, integer, public.forma_pagamento, uuid, text, jsonb, integer, date)
+  to authenticated;
+grant execute on function public.expirar_pacotes_vencidos() to service_role;

@@ -1,0 +1,24 @@
+import { Suspense, type ReactNode } from 'react'
+import { Cabecalho } from '@/components/cabecalho'
+import { Carregando } from '@/components/ui/carregando'
+import { requireRole } from '@/lib/auth'
+
+export default function ClienteLayout({ children }: LayoutProps<'/app'>) {
+  return (
+    <div className="min-h-dvh">
+      <Suspense fallback={<Carregando />}>
+        <AreaCliente>{children}</AreaCliente>
+      </Suspense>
+    </div>
+  )
+}
+
+async function AreaCliente({ children }: { children: ReactNode }) {
+  const profile = await requireRole(['client'])
+  return (
+    <>
+      <Cabecalho nome={profile.nome_completo} subtitulo="Área do cliente" />
+      <main className="mx-auto max-w-3xl px-5 py-6">{children}</main>
+    </>
+  )
+}

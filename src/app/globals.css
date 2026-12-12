@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  @apply bg-zinc-950 text-zinc-100;
+}
+
+body {
+  /* Respeita notch/ilha dinâmica no modo standalone (iOS) */
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Evita zoom automático do iOS em inputs (precisa de >= 16px) */
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+/* Autofill do Chrome no tema escuro */
+input:-webkit-autofill {
+  -webkit-text-fill-color: var(--color-zinc-100);
+  -webkit-box-shadow: 0 0 0 1000px var(--color-zinc-900) inset;
+  caret-color: var(--color-zinc-100);
+}

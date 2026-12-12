@@ -1,0 +1,69 @@
+@AGENTS.md
+
+# Velho Barba — PWA de agendamento e pacotes
+
+PWA para uma barbearia com 2 barbeiros. Substitui as cadernetas de pacotes e oferece agendamento online para clientes de pacote e avulsos.
+
+## Stack
+- **Next.js 16 (App Router)** + TypeScript estrito + Zod 4. Atenção: `middleware` agora é `src/proxy.ts`; `cookies()`, `params` e `searchParams` são assíncronos. **`cacheComponents` está ligado**: todo componente que lê cookies/params/searchParams/Supabase precisa estar dentro de `<Suspense>` (padrão: página/layout síncrono que renderiza um componente async dentro de `<Suspense>`), senão o build falha. `export const dynamic` não é permitido. Consulte `node_modules/next/dist/docs/` antes de usar APIs que você não tem certeza.
+- **Tailwind CSS 4** (config via `@theme` em `src/app/globals.css`, sem `tailwind.config`) + `lucide-react`.
+- **Supabase**: Postgres + Auth (e-mail/senha) + RLS. Clientes via `@supabase/ssr`.
+- **PWA**: `src/app/manifest.ts`, ícones em `public/icons/` (gerados por `npm run icons`), `public/sw.js` registrado só em produção.
+
+## Estrutura
+```
+src/
+  app/
+    (auth)/login, (auth)/cadastro, (auth)/convite/[token]   # telas públicas de autenticação
+    auth/callback/route.ts   # troca ?code= por sessão (confirmação de e-mail)
+    auth/sair/route.ts       # logout (POST no botão; GET quando o perfil está inativo)
+    app/        # área do cliente  (role = client)
+    admin/      # área da equipe   (role = barber | admin)
+    manifest.ts, offline/
+  components/ui/       # componentes visuais reutilizáveis
+  lib/supabase/        # client.ts (browser), server.ts (RSC/actions), proxy.ts (refresh de sessão)
+  lib/auth.ts          # getCurrentProfile(), requireRole(), rotaInicialPorRole()
+  lib/actions/         # Server Actions ('use server')
+  lib/format.ts        # moeda, datas, telefone
+  lib/validation/      # schemas Zod
+  types/database.ts    # tipos do banco (manter em sincronia com supabase/schema.sql)
+  proxy.ts
+supabase/schema.sql    # fonte da verdade do banco (idempotente onde possível)
+supabase/seed.sql      # dados 100% fictícios para desenvolvimento
+```
+
+## Convenções
+- Código (variáveis, tabelas, colunas) em **português** quando é domínio do negócio (`nome_completo`, `quantidade_usada`); termos técnicos podem ficar em inglês.
+- UI 100% em **pt-BR**. Datas `DD/MM/AAAA`, horários `HH:mm`, fuso `America/Sao_Paulo`, moeda `R$` — sempre via `src/lib/format.ts`, nunca formatar à mão.
+- **Dinheiro sempre em centavos (integer)** no banco e no código; converter só na exibição/entrada.
+- Telefone salvo **normalizado** (só dígitos, com DDI 55: `5511999998888`). O banco normaliza via trigger; o front usa `normalizarTelefone()`.
+- Timestamps: `timestamptz` no banco; datas de calendário (pagamento/vencimento) como `date`.
+- Validação de entrada **sempre** com Zod no servidor (Server Actions). Validação no client é só UX.
+- Mutations pela UI via **Server Actions**; nunca usar a `service_role` no browser. A `SUPABASE_SERVICE_ROLE_KEY` só pode ser usada em código `server-only`.
+- Design mobile-first, tema escuro: fundo `zinc-950`, superfícies `zinc-900`, bordas `zinc-800`, destaque `amber-400/500`.
+- Autorização: o `proxy.ts` só renova sessão e barra não autenticados; a checagem de **role** acontece nos layouts (`app/app/layout.tsx`, `app/admin/layout.tsx`) via `getCurrentProfile()`. A segurança real é o **RLS**.
+
+## Regras de negócio
+1. **Roles**: `client`, `barber`, `admin`. Staff = `barber` + `admin`. Apenas `admin` altera roles, cria barbeiros e serviços.
+2. **Perfis pré-cadastrados** (clientes das cadernetas): `profiles.auth_user_id` nulo + `invite_token`. O cliente abre `/convite/[token]`, cria a conta e o trigger `handle_new_user` vincula o perfil (token é apagado após o uso). Usuário já logado usa a RPC `aceitar_convite`.
+3. **Serviços**: Cabelo, Barba, Cabelo e Barba — 60 min por padrão, configurável; novos serviços podem ser criados.
+4. **Pacotes flexíveis**: um `package_template` tem N `package_template_items` (serviço + quantidade). Venda personalizada é permitida (`client_packages.template_id` nulo).
+5. **Validade opcional**: `tem_validade=false` → `data_vencimento` nula, o pacote só encerra quando todos os créditos forem usados. Com validade → `data_vencimento = data_pagamento + validade_dias`.
+6. **Snapshot**: ao vender, nome e créditos são copiados para `client_packages`/`client_package_credits` (RPC `vender_pacote`). Editar um modelo **nunca** altera pacotes já vendidos.
+7. **Créditos**: `quantidade_usada + quantidade_reservada <= quantidade_total`, nunca negativos. Agendar com pacote **reserva**; concluir **consome** (reserva→usada); cancelar/faltar **libera** a reserva. Quando tudo é usado, o pacote vira `concluido` automaticamente (trigger).
+8. **Histórico imutável**: `package_usage_logs` é append-only (sem UPDATE/DELETE). Tipos: `consumo`, `estorno`, `migracao_inicial` (saldo trazido da caderneta).
+9. **Agenda**: um barbeiro não pode ter dois agendamentos `agendado` sobrepostos (exclusion constraint `appointments_sem_sobreposicao`). Agendamento `pacote` exige `client_package_id` do próprio cliente; `avulso` exige nulo.
+10. **Clientes não escrevem direto** em `appointments`/pacotes: toda escrita de cliente passa por RPCs `security definer` que validam saldo, dono e horário.
+
+## Comandos
+- `npm run dev` — desenvolvimento
+- `npm run typecheck` — `next typegen && tsc --noEmit` (rodar antes de concluir qualquer tarefa)
+- `npm run lint`
+- `npm run icons` — regenera ícones PWA a partir de `scripts/icon.svg`
+- Banco: colar `supabase/schema.sql` e depois `supabase/seed.sql` no SQL Editor do Supabase (ou `supabase db reset` com a CLI).
+
+## Ao alterar o banco
+- **Sempre conceda privilégios de tabela explicitamente** (`grant ... to authenticated`) para toda tabela nova. Não dependa dos default privileges do projeto Supabase: sem o GRANT a API responde `permission denied` antes mesmo do RLS.
+- Banco já em produção/dev compartilhado: além de atualizar `schema.sql`, crie um script incremental idempotente em `supabase/patches/AAAA-MM-DD_descricao.sql`.
+- Nunca trate erro de consulta como "registro inexistente": logue `error.code`/`error.message` (ver `carregarPerfil` em `src/lib/auth.ts`).
+Atualize `supabase/schema.sql`, `src/types/database.ts` (ou regenere com `npx supabase gen types typescript`) e as policies de RLS no mesmo commit. Registre a mudança em `PROGRESS.md`.
