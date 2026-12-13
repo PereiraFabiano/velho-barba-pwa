@@ -6,10 +6,12 @@ import { dataSP, hojeSP, somarDias } from '@/lib/format'
 
 /** Cliente cancela pelo app até X horas antes do horário. */
 export const HORAS_MINIMAS_CANCELAMENTO = 2
-/** Quantos dias à frente o cliente vê na agenda. */
-export const DIAS_VISIVEIS_AGENDA = 14
+/** Quantos dias à frente cliente e equipe podem agendar (o ano todo; o banco limita a 365). */
+export const DIAS_VISIVEIS_AGENDA = 365
+/** Dias mostrados por vez na escolha de data do assistente (uma consulta por janela). */
+export const DIAS_POR_JANELA = 14
 /** Máximo de agendamentos futuros em aberto por cliente. */
-export const MAX_AGENDAMENTOS_CLIENTE = 3
+export const MAX_AGENDAMENTOS_CLIENTE = 60
 
 export const DIAS_SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'] as const
 

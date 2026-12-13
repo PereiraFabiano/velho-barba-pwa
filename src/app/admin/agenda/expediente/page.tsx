@@ -4,7 +4,8 @@ import { CalendarOff } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { exigirPerfil } from '@/lib/auth'
 import { exigir, listarBarbeiros } from '@/lib/dados'
-import { formatarDataHora, formatarHorario, hojeSP } from '@/lib/format'
+import { formatarData, formatarDataHora, formatarHorario, hojeSP } from '@/lib/format'
+import { ehFeriado } from '@/lib/planner'
 import type { DiaExpediente } from '@/lib/validation/agenda'
 import { Carregando } from '@/components/ui/carregando'
 import { Voltar } from '@/components/ui/voltar'
@@ -51,6 +52,10 @@ async function Expediente() {
       .then((r) => exigir(r, 'bloqueios')),
   ])
 
+  // Feriados nacionais (carga automática) ficam recolhidos; folgas e bloqueios manuais, à vista
+  const feriados = bloqueios.filter((b) => b.barber_id === null && ehFeriado(b.motivo))
+  const outros = bloqueios.filter((b) => !feriados.includes(b))
+
   // Barbeiro edita só o próprio expediente; admin edita todos
   const editaveis = barbeiros.filter((b) => admin || b.id === perfil.id)
   const nome = (id: string | null) => (id ? (barbeiros.find((b) => b.id === id)?.nome_completo ?? 'Barbeiro') : 'Barbearia inteira')
@@ -88,9 +93,9 @@ async function Expediente() {
           <CalendarOff className="size-5 text-amber-400" aria-hidden />
           Folgas e bloqueios
         </h2>
-        {bloqueios.length ? (
+        {outros.length ? (
           <ul className="divide-y divide-zinc-800 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/60">
-            {bloqueios.map((b) => (
+            {outros.map((b) => (
               <li key={b.id} className="flex items-center gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">
@@ -108,6 +113,27 @@ async function Expediente() {
           <p className="rounded-2xl border border-dashed border-zinc-800 p-5 text-center text-sm text-zinc-500">
             Nenhuma folga ou bloqueio futuro.
           </p>
+        )}
+        {feriados.length > 0 && (
+          <details className="rounded-2xl border border-zinc-800 bg-zinc-900/40">
+            <summary className="cursor-pointer px-4 py-3 text-sm text-zinc-300">
+              Feriados nacionais bloqueados ({feriados.length})
+              <span className="block text-xs text-zinc-500">
+                Para trabalhar num feriado, remova-o aqui ou use “Desbloquear dia” na agenda.
+              </span>
+            </summary>
+            <ul className="divide-y divide-zinc-800 border-t border-zinc-800">
+              {feriados.map((b) => (
+                <li key={b.id} className="flex items-center gap-3 px-4 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">{b.motivo.replace(/^feriado:\s*/i, '')}</p>
+                    <p className="text-xs text-zinc-500">{formatarData(b.inicio)} · barbearia inteira</p>
+                  </div>
+                  {admin && <RemoverBloqueio id={b.id} />}
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
         <BloqueioForm
           barbeiros={editaveis.map((b) => ({ id: b.id, nome: b.nome_completo }))}

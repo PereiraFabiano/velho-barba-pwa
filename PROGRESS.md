@@ -76,8 +76,9 @@ Legenda: ✅ concluído · 🔄 em andamento · ⏳ pendente · ❓ decisão em 
 - ⏳ Teste manual no Supabase real após aplicar o patch (fluxo completo no celular)
 
 ### Regras de agenda adotadas (ajustáveis em `schema.sql` → seção Agenda, espelhadas em `src/lib/agenda.ts`)
-- Cliente agenda com no mínimo **30 min** de antecedência, vê **14 dias**; equipe agenda a partir de agora, vê 30 dias; limite do banco: 60 dias
-- Cliente tem no máximo **3** agendamentos futuros em aberto (equipe não tem limite)
+- Cliente agenda com no mínimo **30 min** de antecedência; equipe, a partir de agora. Ambos agendam o **ano todo (365 dias)** — *antes: 14/30 dias (13/12/2026)*
+- Cliente tem no máximo **60** agendamentos futuros em aberto (equipe não tem limite) — *antes: 3*
+- Cliente sem crédito válido na data (sem pacote, sem saldo ou depois do vencimento) agenda como **avulso**; ao renovar, `vender_pacote` abate esses horários
 - Cliente cancela até **2 h** antes; depois disso só a equipe
 - Bloqueio novo não cancela agendamentos já marcados no período (a equipe cancela manualmente se precisar)
 
@@ -125,6 +126,39 @@ Legenda: ✅ concluído · 🔄 em andamento · ⏳ pendente · ❓ decisão em 
 **Atenção ao criar colunas** em `client_packages`, `appointments` ou `package_usage_logs`: inclua-as no `grant select (...)` do schema/patch, senão a API não as lê.
 Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) ou pelo SQL Editor.
 
+## Ajustes operacionais pré-testes (✅ concluído em 13/12/2026)
+- ✅ Banco (`patches/2026-12-13_ano-todo-renovacao-feriados.sql`, espelhado no `schema.sql`; rodar **depois** do patch da Fase 4):
+  - `horarios_disponiveis`: horizonte 60 → **365 dias**; `agendar_horario`: limite do cliente 3 → **60** horários futuros
+  - **Reserva sem crédito**: cliente sem pacote, sem saldo do serviço ou com data depois do vencimento agenda como **avulso**
+    (antes era barrado no modo pacote). A equipe que escolhe "pacote" explicitamente continua recebendo o motivo
+  - **Abatimento na renovação**: `vender_pacote` chama `vincular_agendamentos_ao_pacote` (interna, sem EXECUTE para a API):
+    agendamentos `agendado`, avulsos e futuros do cliente, do mais próximo ao mais distante, viram `pacote` enquanto houver saldo
+    do serviço e a data estiver na validade; o crédito é reservado pelo trigger. `appointments_validar` só aceita essa transição
+    (avulso → pacote, em aberto, mesmo cliente/serviço, pacote ativo do cliente; zera `valor_centavos`); pacote → avulso continua proibido.
+    `appointments_movimentar_creditos` dispara também em `update of client_package_id`
+  - **Feriados nacionais 2026–2028** (10 por ano, Sexta-feira Santa calculada) em `schedule_blocks` como "Feriado: Nome",
+    barbearia inteira, dia todo em SP. A carga fica registrada em `feriados_nacionais_carga`: reexecutar o script não duplica
+    nem recria feriado desbloqueado; não lança se já houver bloqueio geral cobrindo o dia (ex.: "Natal" criado à mão)
+  - RPC `desbloquear_dia(bloqueio, dia, barbeiro?)`: admin libera o dia para todos; barbeiro abre **só a própria agenda**
+    (o bloqueio geral vira um bloqueio por barbeiro para os demais). Num bloqueio de vários dias, só o dia escolhido é liberado
+- ✅ `/admin/agenda` virou **planner** (estilo Google Agenda): visões **Dia / Semana / Mês** (sem escolha: celular abre no dia,
+  notebook na semana — troca por CSS); **cor fixa por barbeiro** (ordem por nome: âmbar, azul, esmeralda...) nos filtros/legenda
+  e nos blocos; grade com expediente, almoço, bloqueios, agendamentos (cliente, serviço, PACOTE/AVULSO) e **espaços livres
+  clicáveis** → `/admin/agenda/novo` pré-preenchido com data, hora e barbeiro (o assistente confere se o serviço cabe);
+  linha do "agora"; dias bloqueados com faixa do motivo e botão **Desbloquear dia** / **Abrir minha agenda**; no dia, os cards
+  com ações continuam abaixo da grade (clicar num bloco leva ao card). Filtro padrão agora é **Todos**
+- ✅ `/app/agendar` e `/admin/agenda/novo`: datas do ano inteiro em janelas de 14 dias (setas + "Ir para a data");
+  aviso "Sem crédito de pacote disponível para esta data — será agendado como avulso. Se você renovar seu pacote antes,
+  o horário será abatido automaticamente."; cliente com pacote de prazo vê até quando o crédito vale
+- ✅ `/app`: mostra os 5 próximos horários e recolhe o resto; perfil do cliente avisa quantos horários a venda abateu
+- ✅ `/admin/agenda/expediente`: feriados nacionais recolhidos numa lista própria (removíveis pelo admin)
+- ✅ Validação: `typecheck`, `lint`, `next build`; SQL testado em PGlite (banco novo + schema/patch reexecutados, e atualização de
+  um banco da Fase 4) com 34 cenários: feriados (contagem, datas, idempotência, desbloqueio geral/por barbeiro/um dia de vários,
+  permissões), agenda a 6 meses e horizonte de 365 dias, avulso sem crédito/depois do vencimento, conversão automática na venda
+  (ordem, saldo parcial, validade, serviço fora do pacote, cancelados, pacote já expirado), reserva liberada ao cancelar,
+  transições proibidas e limite de 60
+- ⏳ Aplicar o patch no Supabase real e testar o planner no notebook e no celular
+
 ## Decisões em aberto ❓
 - ❓ **Falta (`nao_compareceu`) consome crédito?** Hoje a reserva é **liberada** (crédito volta). Mudar em `appointments_movimentar_creditos` se a barbearia preferir cobrar.
 - ❓ Antecedência mínima para agendar: adotado 30 min (cancelar: 2 h, conforme pedido). Confirmar com a barbearia.
@@ -135,6 +169,10 @@ Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) o
 - ❓ Confirmação de e-mail obrigatória no Supabase Auth? (o app suporta os dois modos)
 - ❓ Estorno de consumo ligado a agendamento: o crédito volta, mas o agendamento continua `concluido` (histórico preservado). Ok?
 - ❓ Baixa rápida registra o barbeiro logado como quem atendeu. Precisa escolher outro barbeiro na hora?
+- ❓ **Abatimento na renovação** vincula **todos** os avulsos futuros que cabem no pacote, inclusive os que a equipe marcou como
+  avulso de propósito. Se precisar de exceção, criar uma marca "avulso fixo" no agendamento.
+- ❓ Agendamento avulso de **hoje** que ainda não aconteceu é vinculado (é futuro); os de horas passadas não. Ok?
+- ❓ Cores dos barbeiros seguem a ordem alfabética: um barbeiro novo pode deslocar as cores. Guardar cor no perfil?
 - ❓ Unificação de cadastros duplicados (cliente que se cadastrou sozinho antes de receber o convite e já tem histórico).
 
 ## Log de alterações do banco
@@ -145,3 +183,4 @@ Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) o
 | 12/12/2026 | `patches/2026-12-12_pacotes-creditos-migracao.sql`: `package_usage_logs.request_id`/`estorno_de`, INSERT direto em logs revogado, `vender_pacote` (vencimento explícito, sem prazo, `p_usados`), RPCs `salvar_modelo_pacote`, `registrar_atendimento`, `estornar_lancamento`, `historico_servicos` |
 | 12/12/2026 | `patches/2026-12-12_agenda-online.sql`: tabelas `barber_hours` e `schedule_blocks` (RLS + GRANTs), `appointments.criado_por/status_alterado_por/status_alterado_em`, `listar_barbeiros` com `atende`, RPCs `horarios_disponiveis`, `agendar_horario`, `cancelar_agendamento`, `finalizar_agendamento`, expediente padrão para a equipe |
 | 12/12/2026 | `patches/2026-12-12_painel-rls-revisao.sql`: `appointments.valor_centavos` (+ backfill), RPCs `painel_financeiro`, `valores_pacotes`, `observacoes_agendamentos`; escrita direta revogada em pacotes/créditos/agendamentos/histórico (policies de escrita removidas); privilégio por coluna escondendo valores e observações internas; job `pg_cron` de expiração |
+| 13/12/2026 | `patches/2026-12-13_ano-todo-renovacao-feriados.sql`: horizonte 365 dias, limite 60 por cliente, avulso quando não há crédito válido, `vender_pacote` + `vincular_agendamentos_ao_pacote` (abatimento automático), transição avulso → pacote nos triggers de `appointments`, tabela `feriados_nacionais_carga` (RLS + GRANT) e carga dos feriados 2026–2028, RPC `desbloquear_dia` |

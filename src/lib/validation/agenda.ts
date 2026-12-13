@@ -77,3 +77,10 @@ export const bloqueioSchema = z
       ctx.addIssue({ code: 'custom', path: ['hora_fim'], message: 'O horário final deve ser depois do inicial.' })
     }
   })
+
+/** Liberar um bloqueio num dia (planner). barber_id = abrir só a agenda desse barbeiro. */
+export const desbloquearDiaSchema = z.object({
+  id,
+  data: dataISO,
+  barber_id: id.nullable().optional(),
+})

@@ -349,6 +349,13 @@ export type Database = {
           },
         ]
       }
+      feriados_nacionais_carga: {
+        // Registro da carga de feriados em schedule_blocks (só leitura pela API, equipe)
+        Row: { data: DateString; nome: string; carregado_em: Timestamp }
+        Insert: { [_ in never]: never }
+        Update: { [_ in never]: never }
+        Relationships: []
+      }
       package_usage_logs: {
         Row: {
           id: string
@@ -461,6 +468,11 @@ export type Database = {
         Returns: string
       }
       cancelar_agendamento: { Args: { p_appointment_id: string }; Returns: undefined }
+      desbloquear_dia: {
+        /** p_data nulo = bloqueio inteiro; p_barber_id = abre só a agenda desse barbeiro */
+        Args: { p_block_id: string; p_data?: DateString | null; p_barber_id?: string | null }
+        Returns: undefined
+      }
       finalizar_agendamento: {
         Args: { p_appointment_id: string; p_status: Database['public']['Enums']['status_agendamento'] }
         Returns: undefined

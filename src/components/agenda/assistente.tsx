@@ -1,9 +1,9 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
-import { CalendarDays, ChevronRight, Clock, Package, Scissors, Shuffle, UserRound, Users } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, Info, Package, Scissors, Shuffle, UserRound, Users } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { horariosLivres, listarBarbeiros, pacotesDoCliente, servicosAtivos, type PacoteCliente } from '@/lib/dados'
-import { DIAS_VISIVEIS_AGENDA } from '@/lib/agenda'
+import { DIAS_POR_JANELA, DIAS_VISIVEIS_AGENDA, dataDaUrl } from '@/lib/agenda'
 import {
   dataSP,
   formatarData,
@@ -19,6 +19,7 @@ import {
 import { disponivel } from '@/components/ui/creditos'
 import { Aviso } from '@/components/ui/form'
 import { ConfirmarAgendamento, type OpcaoPagamento } from '@/components/agenda/confirmar-agendamento'
+import { SeletorData } from '@/components/agenda/seletor-data'
 
 export type ParamsAssistente = {
   servico?: string
@@ -29,9 +30,13 @@ export type ParamsAssistente = {
   inicio?: string
   /** desempate quando os dois estão livres: id do barbeiro ou 'qualquer' */
   com?: string
+  /** primeiro dia da janela de datas mostrada (AAAA-MM-DD) */
+  de?: string
+  /** horário pré-escolhido (HH:mm) no dia `data` — vem do clique num espaço livre da agenda */
+  hora?: string
 }
 
-const CHAVES: (keyof ParamsAssistente)[] = ['servico', 'barbeiro', 'data', 'inicio', 'com']
+const CHAVES: (keyof ParamsAssistente)[] = ['servico', 'barbeiro', 'data', 'inicio', 'com', 'de', 'hora']
 
 /** Lê os parâmetros do assistente de searchParams (só strings curtas). */
 export function lerParamsAssistente(sp: Record<string, string | string[] | undefined>): ParamsAssistente {
@@ -150,9 +155,8 @@ export async function AssistenteAgendamento({
 
   const creditos = creditosDoServico(pacotes, servico.id, hoje)
   const restam = creditos.reduce((n, c) => n + c.livres, 0)
-  // Cliente com crédito agenda pelo pacote: só mostra datas dentro da validade.
-  const usaPacote = !equipe && restam > 0
-  const limitePacote = usaPacote ? limiteDosCreditos(creditos) : null
+  // Datas depois do vencimento continuam liberadas: entram como avulso (e são abatidas se renovar antes).
+  const limitePacote = restam > 0 ? limiteDosCreditos(creditos) : null
 
   const resumoServico = (
     <ItemResumo
@@ -209,13 +213,18 @@ export async function AssistenteAgendamento({
       icone={qualquer ? <Users className="size-4" aria-hidden /> : <UserRound className="size-4" aria-hidden />}
       rotulo="Barbeiro"
       valor={qualquer ? 'Sem preferência' : nomeBarbeiro(params.barbeiro!)}
-      trocar={link({ barbeiro: undefined, inicio: undefined, com: undefined })}
+      trocar={link({ barbeiro: undefined, inicio: undefined, com: undefined, hora: undefined })}
     />
   )
 
   // --- 3. Data e horário --------------------------------------------------------------
-  const ultimoDia = somarDias(hoje, (equipe ? 30 : DIAS_VISIVEIS_AGENDA) - 1)
-  const ate = limitePacote && limitePacote < ultimoDia ? limitePacote : ultimoDia
+  // O ano todo fica disponível, consultado em janelas de DIAS_POR_JANELA dias (a API devolve no máx. 1000 linhas).
+  const ultimoDia = somarDias(hoje, DIAS_VISIVEIS_AGENDA - 1)
+  const pedido = dataDaUrl(params.de ?? params.data, hoje)
+  const de = pedido < hoje ? hoje : pedido > ultimoDia ? ultimoDia : pedido
+  const ate = somarDias(de, DIAS_POR_JANELA - 1) < ultimoDia ? somarDias(de, DIAS_POR_JANELA - 1) : ultimoDia
+  const janelaAnterior = de > hoje ? somarDias(de, -DIAS_POR_JANELA) : null
+  const proximaJanela = ate < ultimoDia ? somarDias(ate, 1) : null
   const livres = await horariosLivres(supabase, {
     serviceId: servico.id,
     de: hoje,
@@ -235,16 +244,69 @@ export async function AssistenteAgendamento({
   }
   const dias = [...porDia.keys()].sort()
   const diaSel = params.data && porDia.has(params.data) ? params.data : dias[0]
+  // Horário pré-escolhido na agenda da equipe (data + hora): vale se estiver livre para este serviço
+  const horaPedida =
+    !params.inicio && params.hora && params.data
+      ? [...(porDia.get(params.data)?.values() ?? [])].find((s) => formatarHora(s.inicio) === params.hora)
+      : undefined
   const escolhido =
     params.inicio && !Number.isNaN(new Date(params.inicio).getTime())
       ? porDia.get(dataSP(params.inicio))?.get(new Date(params.inicio).getTime())
-      : undefined
+      : horaPedida
 
   const avisoLimite = limitePacote ? (
-    <p className="text-xs text-zinc-500">
-      Mostrando datas até o vencimento do seu pacote ({formatarData(limitePacote)}).
+    <p className="flex items-start gap-2 text-xs text-zinc-400">
+      <Info className="mt-0.5 size-3.5 shrink-0 text-amber-400" aria-hidden />
+      <span>
+        {equipe ? 'O crédito do cliente' : 'Seu crédito'} vale até {formatarData(limitePacote)}. Datas depois disso
+        entram como avulso — e são abatidas automaticamente se o pacote for renovado antes.
+      </span>
     </p>
   ) : null
+
+  const navegacaoDatas = (
+    <div className="flex items-center gap-2">
+      {janelaAnterior ? (
+        <Link
+          href={link({ de: janelaAnterior, data: undefined, inicio: undefined, com: undefined, hora: undefined })}
+          scroll={false}
+          aria-label="Datas anteriores"
+          className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
+        >
+          <ChevronLeft className="size-5" aria-hidden />
+        </Link>
+      ) : (
+        <span className="size-10 shrink-0" aria-hidden />
+      )}
+      <p className="min-w-0 flex-1 text-center text-sm text-zinc-400">
+        {formatarDiaMes(de)} a {formatarDiaMes(ate)}
+      </p>
+      {proximaJanela ? (
+        <Link
+          href={link({ de: proximaJanela, data: undefined, inicio: undefined, com: undefined, hora: undefined })}
+          scroll={false}
+          aria-label="Próximas datas"
+          className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
+        >
+          <ChevronRight className="size-5" aria-hidden />
+        </Link>
+      ) : (
+        <span className="size-10 shrink-0" aria-hidden />
+      )}
+      <SeletorData
+        valor={diaSel ?? de}
+        base={base}
+        min={hoje}
+        max={ultimoDia}
+        rotulo="Ir para a data"
+        extras={{
+          ...fixos,
+          ...(params.servico ? { servico: params.servico } : {}),
+          ...(params.barbeiro ? { barbeiro: params.barbeiro } : {}),
+        }}
+      />
+    </div>
+  )
 
   if (!escolhido) {
     const slotsDia = diaSel ? [...porDia.get(diaSel)!.values()] : []
@@ -255,10 +317,26 @@ export async function AssistenteAgendamento({
           {resumoBarbeiro}
         </Resumo>
         {params.inicio && <Aviso>Esse horário acabou de ser ocupado. Escolha outro.</Aviso>}
+        {!params.inicio && params.hora && params.data && (
+          <Aviso>
+            {formatarDataAmigavel(params.data, hoje)} às {params.hora} não está livre para {servico.nome}
+            {qualquer ? '' : ` com ${primeiroNome(nomeBarbeiro(params.barbeiro!))}`}. Escolha outro horário.
+          </Aviso>
+        )}
         <Passo numero={3} titulo="Quando?">
+          {navegacaoDatas}
           {!dias.length ? (
             <Vazio>
-              Nenhum horário livre nos próximos dias{qualquer ? '' : ' com este barbeiro'}.
+              Nenhum horário livre entre {formatarDiaMes(de)} e {formatarDiaMes(ate)}
+              {qualquer ? '' : ' com este barbeiro'}.
+              {proximaJanela && (
+                <>
+                  {' '}
+                  <Link href={link({ de: proximaJanela, data: undefined, hora: undefined })} className="text-amber-400 underline">
+                    Ver as próximas datas
+                  </Link>
+                </>
+              )}
               {!qualquer && atendem.length > 1 && (
                 <>
                   {' '}
@@ -276,7 +354,7 @@ export async function AssistenteAgendamento({
                   return (
                     <li key={d} className="shrink-0">
                       <Link
-                        href={link({ data: d, inicio: undefined, com: undefined })}
+                        href={link({ data: d, de, inicio: undefined, com: undefined, hora: undefined })}
                         scroll={false}
                         aria-current={ativo ? 'date' : undefined}
                         className={`flex w-16 flex-col items-center rounded-xl border px-2 py-2 transition ${
@@ -302,7 +380,7 @@ export async function AssistenteAgendamento({
                   {slotsDia.map((s) => (
                     <li key={s.inicio}>
                       <Link
-                        href={link({ data: diaSel, inicio: s.inicio, com: undefined })}
+                        href={link({ data: diaSel, de, inicio: s.inicio, com: undefined, hora: undefined })}
                         className="flex flex-col items-center rounded-xl border border-zinc-800 bg-zinc-900 py-3 font-semibold tabular-nums transition hover:border-amber-500/60 active:scale-95"
                       >
                         {formatarHora(s.inicio)}
@@ -330,7 +408,7 @@ export async function AssistenteAgendamento({
       rotulo="Quando"
       valor={`${formatarDataAmigavel(dataEscolhida, hoje)} às ${formatarHora(escolhido.inicio)}`}
       detalhe={`${formatarHora(escolhido.inicio)} – ${formatarHora(escolhido.fim)}`}
-      trocar={link({ inicio: undefined, com: undefined })}
+      trocar={link({ inicio: undefined, com: undefined, hora: undefined })}
     />
   )
 
@@ -415,13 +493,22 @@ export async function AssistenteAgendamento({
                     ? undefined
                     : 'Definido ao confirmar (você verá o nome na tela inicial)'
               }
-              trocar={qualquer && !automatico ? link({ com: undefined }) : link({ barbeiro: undefined, inicio: undefined, com: undefined })}
+              trocar={
+                qualquer && !automatico
+                  ? link({ com: undefined })
+                  : link({ barbeiro: undefined, inicio: undefined, com: undefined, hora: undefined })
+              }
             />
           </Resumo>
-          {opcaoPacote === null && restam > 0 && (
-            <p className="flex items-start gap-2 text-sm text-zinc-400">
+          {opcaoPacote === null && (
+            <p className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2.5 text-sm text-zinc-300">
               <Package className="mt-0.5 size-4 shrink-0 text-amber-400" aria-hidden />
-              O crédito do pacote não vale nesta data (vence antes). O atendimento será avulso.
+              <span>
+                Sem crédito de pacote disponível para esta data — será agendado como avulso.{' '}
+                {equipe
+                  ? 'Se o cliente renovar o pacote antes, o horário é abatido automaticamente.'
+                  : 'Se você renovar seu pacote antes, o horário será abatido automaticamente.'}
+              </span>
             </p>
           )}
           <ConfirmarAgendamento

@@ -183,7 +183,7 @@ from public.profiles p cross join generate_series(0, 6) as d (dia)
 where p.auth_user_id = '00000000-0000-4000-8000-000000000002'
 on conflict (barber_id, dia_semana) do nothing;
 
--- Diego de folga daqui a 5 dias; barbearia fechada no Natal
+-- Diego de folga daqui a 5 dias
 insert into public.schedule_blocks (id, barber_id, inicio, fim, motivo)
 select '70000000-0000-4000-8000-000000000001', p.id,
        (public.hoje_sp() + 5)::timestamp at time zone 'America/Sao_Paulo',
@@ -193,9 +193,4 @@ from public.profiles p
 where p.auth_user_id = '00000000-0000-4000-8000-000000000002'
 on conflict (id) do nothing;
 
-insert into public.schedule_blocks (id, barber_id, inicio, fim, motivo)
-values ('70000000-0000-4000-8000-000000000002', null,
-        make_date(extract(year from public.hoje_sp())::integer, 12, 25)::timestamp at time zone 'America/Sao_Paulo',
-        make_date(extract(year from public.hoje_sp())::integer, 12, 26)::timestamp at time zone 'America/Sao_Paulo',
-        'Natal')
-on conflict (id) do nothing;
+-- Feriados nacionais (Natal etc.) já vêm bloqueados pelo schema (carga 2026–2028).

@@ -44,7 +44,7 @@ export default function ClientePage(props: PageProps<'/admin/clientes/[id]'>) {
 }
 
 async function Perfil({ params, searchParams }: PageProps<'/admin/clientes/[id]'>) {
-  const [{ id }, { aviso }] = await Promise.all([params, searchParams])
+  const [{ id }, { aviso, abatidos }] = await Promise.all([params, searchParams])
   if (!z.guid().safeParse(id).success) notFound()
 
   const [supabase, eu] = await Promise.all([createClient(), exigirPerfil()])
@@ -64,6 +64,7 @@ async function Perfil({ params, searchParams }: PageProps<'/admin/clientes/[id]'
   const ativos = pacotes.filter((p) => p.status === 'ativo')
   const anteriores = pacotes.filter((p) => p.status !== 'ativo')
   const avisoAtual = typeof aviso === 'string' ? AVISOS[aviso] : undefined
+  const qtdAbatidos = aviso === 'pacote' && typeof abatidos === 'string' ? Number.parseInt(abatidos, 10) || 0 : 0
 
   // Restante = contratado − realizado (reservas contam: são atendimentos ainda por vir)
   const restantes = ativos.flatMap((p) => p.creditos.map((c) => ({ servico: c.nome, quantidade: c.total - c.usada })))
@@ -72,7 +73,13 @@ async function Perfil({ params, searchParams }: PageProps<'/admin/clientes/[id]'
 
   return (
     <div className="space-y-6">
-      {avisoAtual && <Aviso tipo={avisoAtual.tipo}>{avisoAtual.texto}</Aviso>}
+      {avisoAtual && (
+        <Aviso tipo={avisoAtual.tipo}>
+          {avisoAtual.texto}
+          {qtdAbatidos > 0 &&
+            ` ${qtdAbatidos === 1 ? '1 horário já marcado como avulso passou' : `${qtdAbatidos} horários já marcados como avulso passaram`} a usar o pacote (crédito reservado).`}
+        </Aviso>
+      )}
 
       {/* Cabeçalho do cliente */}
       <section className="space-y-3">

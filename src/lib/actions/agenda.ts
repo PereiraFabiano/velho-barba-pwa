@@ -12,6 +12,7 @@ import {
   agendamentoIdSchema,
   agendarSchema,
   bloqueioSchema,
+  desbloquearDiaSchema,
   expedienteSchema,
   finalizarSchema,
 } from '@/lib/validation/agenda'
@@ -169,6 +170,27 @@ export async function removerBloqueioAction(input: { id: string }): Promise<Resu
   const { data, error } = await supabase.from('schedule_blocks').delete().eq('id', parsed.data.id).select('id')
   if (error) return { ok: false, mensagem: mensagemRpc(error, 'remover_bloqueio') }
   if (!data?.length) return { ok: false, mensagem: 'Bloqueio não encontrado ou sem permissão.' }
+
+  refresh()
+  return { ok: true }
+}
+
+/** Libera um dia bloqueado (feriado/folga) direto da agenda. Permissões checadas na RPC desbloquear_dia. */
+export async function desbloquearDiaAction(input: {
+  id: string
+  data: string
+  barber_id?: string | null
+}): Promise<ResultadoAcao> {
+  const parsed = desbloquearDiaSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, mensagem: 'Dados inválidos.' }
+
+  const supabase = await createClient()
+  const { error } = await supabase.rpc('desbloquear_dia', {
+    p_block_id: parsed.data.id,
+    p_data: parsed.data.data,
+    p_barber_id: parsed.data.barber_id ?? null,
+  })
+  if (error) return { ok: false, mensagem: mensagemRpc(error, 'desbloquear_dia') }
 
   refresh()
   return { ok: true }

@@ -1,33 +1,41 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Suspense } from 'react'
-import { ChevronLeft, ChevronRight, Phone, Plus, Settings2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, Settings2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { exigirPerfil } from '@/lib/auth'
-import { exigir, listarBarbeiros } from '@/lib/dados'
-import { dataDaUrl, intervaloDoDia, podeFinalizar } from '@/lib/agenda'
-import { formatarDataAmigavel, formatarHora, formatarTelefone, hojeSP, primeiroNome, somarDias } from '@/lib/format'
-import type { StatusAgendamento } from '@/types/database'
+import { exigir, horariosLivres, listarBarbeiros, servicosAtivos } from '@/lib/dados'
+import { dataDaUrl, instanteSP, podeFinalizar } from '@/lib/agenda'
+import { dataSP, formatarDataAmigavel, formatarHora, hojeSP, primeiroNome, somarDias } from '@/lib/format'
+import {
+  corDoBarbeiro,
+  deslocar,
+  instanteAtualMs,
+  periodoDaVisao,
+  tituloDaSemana,
+  tituloDoMes,
+  visaoDaUrl,
+  type Visao,
+} from '@/lib/planner'
 import { Carregando } from '@/components/ui/carregando'
 import { Aviso } from '@/components/ui/form'
-import { AcoesAgendamento } from '@/components/agenda/acoes-agendamento'
-import { BotaoWhatsApp } from '@/components/ui/whatsapp'
-import { mensagemLembrete } from '@/lib/whatsapp'
 import { SeletorData } from '@/components/agenda/seletor-data'
+import { CardAgendamento, type SaldoServico } from '@/components/agenda/card-agendamento'
+import {
+  FaixasBloqueio,
+  GradeHorarios,
+  VisaoMes,
+  type BarbeiroPlanner,
+  type ContextoPlanner,
+  type LivrePlanner,
+} from '@/components/agenda/planner'
 
 export const metadata: Metadata = { title: 'Agenda' }
-
-const STATUS: Record<StatusAgendamento, { rotulo: string; classe: string }> = {
-  agendado: { rotulo: 'Agendado', classe: 'bg-sky-500/10 text-sky-300' },
-  concluido: { rotulo: 'Concluído', classe: 'bg-emerald-500/10 text-emerald-400' },
-  cancelado: { rotulo: 'Cancelado', classe: 'bg-zinc-800 text-zinc-400' },
-  nao_compareceu: { rotulo: 'Não compareceu', classe: 'bg-red-500/10 text-red-400' },
-}
 
 export default function AgendaPage({ searchParams }: PageProps<'/admin/agenda'>) {
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-lg font-semibold">Agenda</h1>
         <Link
           href="/admin/agenda/expediente"
@@ -44,55 +52,135 @@ export default function AgendaPage({ searchParams }: PageProps<'/admin/agenda'>)
   )
 }
 
+const ROTULO_VISAO: Record<Visao, string> = { dia: 'Dia', semana: 'Semana', mes: 'Mês' }
+
 async function Agenda({ searchParams }: Pick<PageProps<'/admin/agenda'>, 'searchParams'>) {
   const [perfil, sp] = await Promise.all([exigirPerfil(), searchParams])
   const supabase = await createClient()
-  const barbeiros = await listarBarbeiros(supabase)
+  const [barbeiros, servicos] = await Promise.all([listarBarbeiros(supabase), servicosAtivos(supabase)])
   const hoje = hojeSP()
+  const agoraMs = instanteAtualMs()
   const data = dataDaUrl(sp.data, hoje)
+  const visaoPedida = visaoDaUrl(sp.visao)
 
-  const pedido = typeof sp.barbeiro === 'string' ? sp.barbeiro : 'meu'
-  const filtro = pedido === 'todos' || barbeiros.some((b) => b.id === pedido) ? pedido : 'meu'
-  const barberId = filtro === 'meu' ? perfil.id : filtro === 'todos' ? null : filtro
-  const nomeBarbeiro = (id: string) => barbeiros.find((b) => b.id === id)?.nome_completo ?? 'Barbeiro'
+  // Filtro: 'todos' (padrão) ou um barbeiro. 'meu' (links antigos) = o próprio usuário.
+  const pedido = typeof sp.barbeiro === 'string' ? (sp.barbeiro === 'meu' ? perfil.id : sp.barbeiro) : 'todos'
+  const filtro = barbeiros.some((b) => b.id === pedido) ? pedido : 'todos'
+  const barberId = filtro === 'todos' ? null : filtro
 
-  const { inicio, fim } = intervaloDoDia(data)
+  // Cor fixa por barbeiro (ordem de listar_barbeiros, por nome)
+  const comCor: (BarbeiroPlanner & { atende: boolean })[] = barbeiros.map((b, i) => ({
+    id: b.id,
+    nome: b.nome_completo,
+    atende: b.atende,
+    cor: corDoBarbeiro(i),
+  }))
+  const nomeBarbeiro = (id: string) => comCor.find((b) => b.id === id)?.nome ?? 'Barbeiro'
+
+  // Sem ?visao: celular vê o dia, telas médias/grandes veem a semana (troca só por CSS, sem JS).
+  const visoes: { visao: Visao; classe: string }[] = visaoPedida
+    ? [{ visao: visaoPedida, classe: '' }]
+    : [
+        { visao: 'dia', classe: 'md:hidden' },
+        { visao: 'semana', classe: 'hidden md:block' },
+      ]
+  const periodos = visoes.map((v) => periodoDaVisao(v.visao, data))
+  const de = periodos.map((p) => p.de).sort()[0]
+  const ate = periodos.map((p) => p.ate).sort().at(-1)!
+
+  // Espaços livres (dia/semana): grade do serviço mais curto — o assistente confere o serviço escolhido.
+  const comGrade = visoes.filter((v) => v.visao !== 'mes').map((v) => periodoDaVisao(v.visao, data))
+  const livresDe = comGrade.length ? [hoje, ...comGrade.map((p) => p.de)].sort().at(-1)! : null
+  const livresAte = comGrade.length ? comGrade.map((p) => p.ate).sort().at(-1)! : null
+  const servicoGrade = [...servicos].sort((a, b) => a.duracao_minutos - b.duracao_minutos)[0]
+
   let consulta = supabase
     .from('appointments')
     .select(
       'id, data_hora_inicio, data_hora_fim, status, tipo, client_id, barber_id, service_id, client_package_id, services(nome), cliente:profiles!appointments_client_id_fkey(nome_completo, telefone)',
     )
-    .gte('data_hora_inicio', inicio)
-    .lt('data_hora_inicio', fim)
+    .gte('data_hora_inicio', instanteSP(de))
+    .lt('data_hora_inicio', instanteSP(somarDias(ate, 1)))
     .order('data_hora_inicio')
     .order('barber_id')
   if (barberId) consulta = consulta.eq('barber_id', barberId)
-  const doDia = exigir(await consulta, 'agenda_dia')
 
-  // Observação interna não é legível pela API (o cliente leria a dele): vem por RPC só da equipe.
-  const observacoes = doDia.length
-    ? exigir(await supabase.rpc('observacoes_agendamentos', { p_ids: doDia.map((a) => a.id) }), 'observacoes_agenda')
-    : []
-  const obsPorId = new Map(observacoes.map((o) => [o.id, o.observacao]))
-  const agendamentos = doDia.map((a) => ({ ...a, observacao: obsPorId.get(a.id) ?? null }))
+  const [doPeriodo, bloqueios, expediente, livres] = await Promise.all([
+    consulta.then((r) => exigir(r, 'agenda_periodo')),
+    supabase
+      .from('schedule_blocks')
+      .select('id, barber_id, inicio, fim, motivo')
+      .lt('inicio', instanteSP(somarDias(ate, 1)))
+      .gt('fim', instanteSP(de))
+      .order('inicio')
+      .then((r) => exigir(r, 'agenda_bloqueios')),
+    supabase
+      .from('barber_hours')
+      .select('barber_id, dia_semana, hora_abertura, hora_fechamento, almoco_inicio, almoco_fim, ativo')
+      .then((r) => exigir(r, 'agenda_expediente')),
+    servicoGrade && livresDe && livresAte && livresDe <= livresAte
+      ? horariosLivres(supabase, { serviceId: servicoGrade.id, de: livresDe, ate: livresAte, barberId })
+      : Promise.resolve([]),
+  ])
 
-  // Saldo atual (pacotes ativos) dos clientes do dia
-  const clientes = [...new Set(agendamentos.map((a) => a.client_id))]
-  const pacotes = clientes.length
-    ? exigir(
-        await supabase
+  // Barbeiros exibidos: o filtrado, ou todos que atendem (e quem tiver horário no período)
+  const exibidos = barberId
+    ? comCor.filter((b) => b.id === barberId)
+    : comCor.filter((b) => b.atende || doPeriodo.some((a) => a.barber_id === b.id))
+
+  const base: Omit<ContextoPlanner, 'linkAgendamento'> = {
+    barbeiros: exibidos.length ? exibidos : comCor,
+    agendamentos: doPeriodo.map((a) => ({
+      id: a.id,
+      inicio: a.data_hora_inicio,
+      fim: a.data_hora_fim,
+      status: a.status,
+      tipo: a.tipo,
+      barber_id: a.barber_id,
+      cliente: a.cliente?.nome_completo ?? 'Cliente',
+      servico: a.services?.nome ?? 'Serviço',
+    })),
+    bloqueios,
+    expediente,
+    livres: livres as LivrePlanner[],
+    hoje,
+    agoraMs,
+    permissao: { admin: perfil.role === 'admin', eu: perfil.id },
+    linkLivre: (l) =>
+      `/admin/agenda/novo?${new URLSearchParams({ data: dataSP(l.inicio), barbeiro: l.barber_id, hora: formatarHora(l.inicio) })}`,
+    linkDia: (d) => url({ data: d, visao: 'dia' }),
+  }
+
+  function url(mudancas: { data?: string; visao?: Visao | null; barbeiro?: string }) {
+    const q = new URLSearchParams({ data: mudancas.data ?? data, barbeiro: mudancas.barbeiro ?? filtro })
+    const v = mudancas.visao === undefined ? visaoPedida : mudancas.visao
+    if (v) q.set('visao', v)
+    return `/admin/agenda?${q}`
+  }
+
+  // --- Detalhes do dia (cards com ações), só quando a visão "dia" é renderizada -------------
+  const temDia = visoes.some((v) => v.visao === 'dia')
+  const doDia = temDia ? doPeriodo.filter((a) => dataSP(a.data_hora_inicio) === data) : []
+  const [observacoes, pacotes] = doDia.length
+    ? await Promise.all([
+        // Observação interna não é legível pela API (o cliente leria a dele): vem por RPC só da equipe.
+        supabase
+          .rpc('observacoes_agendamentos', { p_ids: doDia.map((a) => a.id) })
+          .then((r) => exigir(r, 'observacoes_agenda')),
+        supabase
           .from('client_packages')
           .select(
             'id, client_id, client_package_credits(service_id, quantidade_total, quantidade_usada, quantidade_reservada, services(nome))',
           )
-          .in('client_id', clientes)
-          .eq('status', 'ativo'),
-        'saldos_agenda',
-      )
-    : []
+          .in('client_id', [...new Set(doDia.map((a) => a.client_id))])
+          .eq('status', 'ativo')
+          .then((r) => exigir(r, 'saldos_agenda')),
+      ])
+    : [[], []]
+  const obsPorId = new Map(observacoes.map((o) => [o.id, o.observacao]))
 
-  function saldoDoCliente(clientId: string) {
-    const porServico = new Map<string, { nome: string; livres: number; reservados: number }>()
+  function saldoDoCliente(clientId: string): SaldoServico[] {
+    const porServico = new Map<string, SaldoServico>()
     for (const p of pacotes.filter((p) => p.client_id === clientId)) {
       for (const c of p.client_package_credits) {
         const atual = porServico.get(c.service_id) ?? { nome: c.services?.nome ?? 'Serviço', livres: 0, reservados: 0 }
@@ -104,233 +192,195 @@ async function Agenda({ searchParams }: Pick<PageProps<'/admin/agenda'>, 'search
     return [...porServico.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
   }
 
-  const ativos = agendamentos.filter((a) => a.status !== 'cancelado')
-  const cancelados = agendamentos.filter((a) => a.status === 'cancelado')
-  const abertos = ativos.filter((a) => a.status === 'agendado').length
-  const concluidos = ativos.filter((a) => a.status === 'concluido').length
+  const ativosDia = doDia.filter((a) => a.status !== 'cancelado')
+  const canceladosDia = doDia.filter((a) => a.status === 'cancelado')
+  const abertos = ativosDia.filter((a) => a.status === 'agendado').length
+  const concluidos = ativosDia.filter((a) => a.status === 'concluido').length
 
-  const linkFiltro = (b: string) => `/admin/agenda?${new URLSearchParams({ data, barbeiro: b })}`
-  const linkData = (d: string) => `/admin/agenda?${new URLSearchParams({ data: d, barbeiro: filtro })}`
-  const novoHref = `/admin/agenda/novo?${new URLSearchParams({
-    data,
-    ...(barberId ? { barbeiro: barberId } : {}),
-  })}`
-  const aviso = sp.aviso === 'agendado'
+  const novoHref = `/admin/agenda/novo?${new URLSearchParams({ data, ...(barberId ? { barbeiro: barberId } : {}) })}`
   const filtros = [
-    { valor: 'meu', rotulo: 'Minha agenda' },
-    ...barbeiros.map((b) => ({ valor: b.id, rotulo: primeiroNome(b.nome_completo) })),
-    { valor: 'todos', rotulo: 'Todos' },
+    { valor: 'todos', rotulo: 'Todos', cor: null },
+    ...comCor.map((b) => ({ valor: b.id, rotulo: primeiroNome(b.nome) + (b.id === perfil.id ? ' (eu)' : ''), cor: b.cor })),
   ]
 
   return (
     <div className="space-y-4">
-      {aviso && <Aviso tipo="sucesso">Cliente agendado.</Aviso>}
+      {sp.aviso === 'agendado' && <Aviso tipo="sucesso">Cliente agendado.</Aviso>}
 
       <Link
         href={novoHref}
-        className="flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3.5 font-semibold text-zinc-950 transition hover:bg-amber-400 active:scale-[0.99]"
+        className="flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3.5 font-semibold text-zinc-950 transition hover:bg-amber-400 active:scale-[0.99] md:w-fit md:py-2.5"
       >
         <Plus className="size-5" aria-hidden />
         Agendar cliente manualmente
       </Link>
 
-      {/* Data */}
-      <div className="flex items-center gap-2">
-        <Link
-          href={linkData(somarDias(data, -1))}
-          aria-label="Dia anterior"
-          className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
-        >
-          <ChevronLeft className="size-5" aria-hidden />
-        </Link>
-        <div className="min-w-0 flex-1 text-center">
-          <p className="truncate font-semibold first-letter:uppercase">{formatarDataAmigavel(data, hoje)}</p>
-          {data !== hoje && (
-            <Link href={linkData(hoje)} className="text-xs text-amber-400">
-              Voltar para hoje
-            </Link>
-          )}
-        </div>
-        <Link
-          href={linkData(somarDias(data, 1))}
-          aria-label="Próximo dia"
-          className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
-        >
-          <ChevronRight className="size-5" aria-hidden />
-        </Link>
-        <SeletorData valor={data} base="/admin/agenda" extras={{ barbeiro: filtro }} />
+      {/* Filtro por barbeiro (com a cor de cada um) + legenda */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="Filtrar por barbeiro" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+          {filtros.map((f) => {
+            const ativo = f.valor === filtro
+            return (
+              <Link
+                key={f.valor}
+                href={url({ barbeiro: f.valor })}
+                aria-current={ativo ? 'page' : undefined}
+                className={`flex shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-sm transition ${
+                  ativo
+                    ? (f.cor?.chipAtivo ?? 'border-zinc-200 bg-zinc-100 text-zinc-950') + ' font-semibold'
+                    : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700'
+                }`}
+              >
+                {f.cor && <span className={`size-2.5 rounded-full ${ativo ? 'bg-zinc-950/70' : f.cor.ponto}`} aria-hidden />}
+                {f.rotulo}
+              </Link>
+            )
+          })}
+        </nav>
+        <Legenda />
       </div>
 
-      {/* Filtro por barbeiro */}
-      <nav aria-label="Filtrar por barbeiro" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-        {filtros.map((f) => {
-          const ativo = f.valor === filtro
-          return (
-            <Link
-              key={f.valor}
-              href={linkFiltro(f.valor)}
-              aria-current={ativo ? 'page' : undefined}
-              className={`shrink-0 rounded-full border px-4 py-2 text-sm transition ${
-                ativo
-                  ? 'border-amber-500 bg-amber-500 font-semibold text-zinc-950'
-                  : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700'
-              }`}
-            >
-              {f.rotulo}
-            </Link>
-          )
-        })}
-      </nav>
+      {visoes.map(({ visao, classe }) => {
+        const { dias } = periodoDaVisao(visao, data)
+        const ctx: ContextoPlanner = {
+          ...base,
+          linkAgendamento: (a) =>
+            visao === 'dia' ? `#ag-${a.id}` : `${url({ data: dataSP(a.inicio), visao: 'dia' })}#ag-${a.id}`,
+        }
+        const titulo =
+          visao === 'dia' ? formatarDataAmigavel(data, hoje) : visao === 'semana' ? tituloDaSemana(data) : tituloDoMes(data)
+        const contemHoje = dias.includes(hoje) && (visao !== 'mes' || data.slice(0, 7) === hoje.slice(0, 7))
 
-      <p className="text-sm text-zinc-500">
-        {abertos} {abertos === 1 ? 'agendado' : 'agendados'} · {concluidos} {concluidos === 1 ? 'concluído' : 'concluídos'}
-        {cancelados.length > 0 && ` · ${cancelados.length} ${cancelados.length === 1 ? 'cancelado' : 'cancelados'}`}
-      </p>
+        return (
+          <section key={visao} className={`space-y-4 ${classe}`} aria-label={`Visão: ${ROTULO_VISAO[visao]}`}>
+            {/* Navegação do período + troca de visão */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <Link
+                  href={url({ data: deslocar(visao, data, -1) })}
+                  aria-label="Período anterior"
+                  className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
+                >
+                  <ChevronLeft className="size-5" aria-hidden />
+                </Link>
+                <div className="min-w-0 flex-1 text-center md:flex-none md:px-2 md:text-left">
+                  <p className="truncate font-semibold first-letter:uppercase">{titulo}</p>
+                  {!contemHoje && (
+                    <Link href={url({ data: hoje })} className="text-xs text-amber-400">
+                      Voltar para hoje
+                    </Link>
+                  )}
+                </div>
+                <Link
+                  href={url({ data: deslocar(visao, data, 1) })}
+                  aria-label="Próximo período"
+                  className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
+                >
+                  <ChevronRight className="size-5" aria-hidden />
+                </Link>
+                <SeletorData
+                  valor={data}
+                  base="/admin/agenda"
+                  extras={{ barbeiro: filtro, ...(visaoPedida ? { visao: visaoPedida } : {}) }}
+                />
+              </div>
+              <div role="group" aria-label="Visualização" className="flex rounded-xl border border-zinc-800 bg-zinc-900 p-1">
+                {(['dia', 'semana', 'mes'] as const).map((v) => (
+                  <Link
+                    key={v}
+                    href={url({ visao: v })}
+                    aria-current={v === visao ? 'page' : undefined}
+                    className={`rounded-lg px-3 py-1.5 text-sm transition ${
+                      v === visao ? 'bg-amber-500 font-semibold text-zinc-950' : 'text-zinc-400 hover:text-zinc-100'
+                    }`}
+                  >
+                    {ROTULO_VISAO[v]}
+                  </Link>
+                ))}
+              </div>
+            </div>
 
-      {ativos.length ? (
-        <ul className="space-y-3">
-          {ativos.map((a) => (
-            <CardAgendamento
-              key={a.id}
-              a={a}
-              barbeiro={nomeBarbeiro(a.barber_id)}
-              mostrarBarbeiro={filtro === 'todos'}
-              saldo={saldoDoCliente(a.client_id)}
-              podeFinalizar={podeFinalizar(a.data_hora_inicio, hoje)}
-              hoje={hoje}
-            />
-          ))}
-        </ul>
-      ) : (
-        <p className="rounded-2xl border border-dashed border-zinc-800 p-6 text-center text-sm text-zinc-500">
-          Nenhum atendimento neste dia.
-        </p>
-      )}
+            {visao === 'mes' ? (
+              <VisaoMes ctx={ctx} dias={dias} mes={data.slice(0, 7)} />
+            ) : visao === 'semana' ? (
+              <GradeHorarios ctx={ctx} dias={dias} semana />
+            ) : (
+              <>
+                <FaixasBloqueio ctx={ctx} dia={data} />
+                <GradeHorarios ctx={ctx} dias={dias} />
 
-      {cancelados.length > 0 && (
-        <details className="rounded-2xl border border-zinc-800 bg-zinc-900/40">
-          <summary className="cursor-pointer px-4 py-3 text-sm text-zinc-400">
-            Cancelados ({cancelados.length})
-          </summary>
-          <ul className="divide-y divide-zinc-800 border-t border-zinc-800">
-            {cancelados.map((a) => (
-              <li key={a.id} className="flex items-center gap-3 px-4 py-2.5 text-sm text-zinc-500">
-                <span className="tabular-nums">{formatarHora(a.data_hora_inicio)}</span>
-                <span className="min-w-0 flex-1 truncate">
-                  {a.cliente?.nome_completo ?? 'Cliente'} · {a.services?.nome ?? 'Serviço'}
-                </span>
-                <span className="shrink-0 text-xs">{primeiroNome(nomeBarbeiro(a.barber_id))}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+                <p className="text-sm text-zinc-500">
+                  {abertos} {abertos === 1 ? 'agendado' : 'agendados'} · {concluidos}{' '}
+                  {concluidos === 1 ? 'concluído' : 'concluídos'}
+                  {canceladosDia.length > 0 &&
+                    ` · ${canceladosDia.length} ${canceladosDia.length === 1 ? 'cancelado' : 'cancelados'}`}
+                </p>
+
+                {ativosDia.length ? (
+                  <ul className="grid gap-3 lg:grid-cols-2">
+                    {ativosDia.map((a) => (
+                      <CardAgendamento
+                        key={a.id}
+                        a={{ ...a, observacao: obsPorId.get(a.id) ?? null }}
+                        barbeiro={nomeBarbeiro(a.barber_id)}
+                        cor={comCor.find((b) => b.id === a.barber_id)?.cor}
+                        saldo={saldoDoCliente(a.client_id)}
+                        podeFinalizar={podeFinalizar(a.data_hora_inicio, hoje)}
+                        hoje={hoje}
+                      />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="rounded-2xl border border-dashed border-zinc-800 p-6 text-center text-sm text-zinc-500">
+                    Nenhum atendimento neste dia. Toque num horário livre da grade para agendar.
+                  </p>
+                )}
+
+                {canceladosDia.length > 0 && (
+                  <details className="rounded-2xl border border-zinc-800 bg-zinc-900/40">
+                    <summary className="cursor-pointer px-4 py-3 text-sm text-zinc-400">
+                      Cancelados ({canceladosDia.length})
+                    </summary>
+                    <ul className="divide-y divide-zinc-800 border-t border-zinc-800">
+                      {canceladosDia.map((a) => (
+                        <li key={a.id} className="flex items-center gap-3 px-4 py-2.5 text-sm text-zinc-500">
+                          <span className="tabular-nums">{formatarHora(a.data_hora_inicio)}</span>
+                          <span className="min-w-0 flex-1 truncate">
+                            {a.cliente?.nome_completo ?? 'Cliente'} · {a.services?.nome ?? 'Serviço'}
+                          </span>
+                          <span className="shrink-0 text-xs">{primeiroNome(nomeBarbeiro(a.barber_id))}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </>
+            )}
+          </section>
+        )
+      })}
     </div>
   )
 }
 
-type Agendamento = {
-  id: string
-  data_hora_inicio: string
-  data_hora_fim: string
-  status: StatusAgendamento
-  tipo: 'pacote' | 'avulso'
-  observacao: string | null
-  client_id: string
-  service_id: string
-  services: { nome: string } | null
-  cliente: { nome_completo: string; telefone: string | null } | null
-}
-
-function CardAgendamento({
-  a,
-  barbeiro,
-  mostrarBarbeiro,
-  saldo,
-  podeFinalizar,
-  hoje,
-}: {
-  a: Agendamento
-  barbeiro: string
-  mostrarBarbeiro: boolean
-  saldo: { nome: string; livres: number; reservados: number }[]
-  podeFinalizar: boolean
-  hoje: string
-}) {
-  const status = STATUS[a.status]
-  const aberto = a.status === 'agendado'
+function Legenda() {
   return (
-    <li
-      className={`space-y-3 rounded-2xl border p-4 ${
-        aberto ? 'border-zinc-800 bg-zinc-900/60' : 'border-zinc-800/60 bg-zinc-900/30'
-      }`}
-    >
-      <div className="flex items-start gap-3">
-        <div className="w-14 shrink-0 text-center">
-          <p className="text-lg font-semibold tabular-nums">{formatarHora(a.data_hora_inicio)}</p>
-          <p className="text-xs text-zinc-500 tabular-nums">{formatarHora(a.data_hora_fim)}</p>
-        </div>
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span
-              className={`rounded px-1.5 py-0.5 text-[11px] font-bold tracking-wide ${
-                a.tipo === 'pacote' ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-700 text-zinc-100'
-              }`}
-            >
-              {a.tipo === 'pacote' ? 'PACOTE' : 'AVULSO'}
-            </span>
-            {!aberto && <span className={`rounded-full px-2 py-0.5 text-xs ${status.classe}`}>{status.rotulo}</span>}
-          </div>
-          <Link href={`/admin/clientes/${a.client_id}`} className="block truncate font-semibold hover:text-amber-300">
-            {a.cliente?.nome_completo ?? 'Cliente'}
-          </Link>
-          <p className="text-sm text-zinc-400">
-            {a.services?.nome ?? 'Serviço'}
-            {mostrarBarbeiro && <> · com {primeiroNome(barbeiro)}</>}
-          </p>
-          {a.cliente?.telefone && (
-            <a
-              href={`tel:+${a.cliente.telefone}`}
-              className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-300"
-            >
-              <Phone className="size-3" aria-hidden />
-              {formatarTelefone(a.cliente.telefone)}
-            </a>
-          )}
-          <p className="text-xs text-zinc-500">
-            {saldo.length ? (
-              <>
-                Saldo:{' '}
-                {saldo.map((s, i) => (
-                  <span key={s.nome}>
-                    {i > 0 && ' · '}
-                    <span className={s.livres > 0 ? 'text-amber-400' : 'text-zinc-400'}>{s.livres}</span> {s.nome}
-                    {s.reservados > 0 && <span className="text-sky-400/80"> (+{s.reservados} res.)</span>}
-                  </span>
-                ))}
-              </>
-            ) : (
-              'Sem pacote ativo'
-            )}
-          </p>
-          {a.observacao && <p className="text-xs text-zinc-400 italic">“{a.observacao}”</p>}
-        </div>
-        {aberto && (
-          <BotaoWhatsApp
-            compacto
-            rotulo={`Lembrete por WhatsApp para ${a.cliente?.nome_completo ?? 'o cliente'}`}
-            telefone={a.cliente?.telefone}
-            mensagem={mensagemLembrete({
-              cliente: a.cliente?.nome_completo ?? '',
-              inicio: a.data_hora_inicio,
-              servico: a.services?.nome ?? 'atendimento',
-              barbeiro,
-              hoje,
-            })}
-          />
-        )}
-      </div>
-      {aberto && <AcoesAgendamento id={a.id} podeFinalizar={podeFinalizar} />}
-    </li>
+    <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-500" aria-label="Legenda">
+      <li className="flex items-center gap-1">
+        <span className="rounded bg-amber-400 px-1 text-[9px] font-bold text-zinc-950">PACOTE</span>
+        <span className="rounded bg-zinc-600 px-1 text-[9px] font-bold text-zinc-50">AVULSO</span>
+      </li>
+      <li className="flex items-center gap-1">
+        <span className="inline-block h-3 w-5 rounded-sm border border-dashed border-zinc-600" aria-hidden />
+        Livre (clique para agendar)
+      </li>
+      <li className="flex items-center gap-1">
+        <span
+          className="inline-block h-3 w-5 rounded-sm bg-[repeating-linear-gradient(135deg,rgb(244_63_94/0.35)_0_3px,transparent_3px_6px)]"
+          aria-hidden
+        />
+        Bloqueado
+      </li>
+    </ul>
   )
 }

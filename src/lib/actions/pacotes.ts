@@ -77,10 +77,19 @@ export async function venderPacoteAction(_prev: FormState, formData: FormData): 
   if (!parsed.success) return { erros: errosDoZod(parsed.error), mensagem: 'Revise os campos destacados.' }
 
   const supabase = await createClient()
-  const { error } = await supabase.rpc('vender_pacote', paramsVenda(parsed.data.client_id, parsed.data))
+  const { data: pacoteId, error } = await supabase.rpc('vender_pacote', paramsVenda(parsed.data.client_id, parsed.data))
   if (error) return { mensagem: mensagemRpc(error, 'vender_pacote') }
 
-  redirect(`/admin/clientes/${parsed.data.client_id}?aviso=pacote`)
+  // vender_pacote abate automaticamente os horários futuros avulsos que cabem no pacote novo
+  const { count, error: erroContagem } = await supabase
+    .from('appointments')
+    .select('id', { count: 'exact', head: true })
+    .eq('client_package_id', pacoteId)
+    .eq('status', 'agendado')
+  if (erroContagem) console.error('[vender_pacote] contagem de abatidos', { code: erroContagem.code, message: erroContagem.message })
+
+  const q = new URLSearchParams({ aviso: 'pacote', ...(count ? { abatidos: String(count) } : {}) })
+  redirect(`/admin/clientes/${parsed.data.client_id}?${q}`)
 }
 
 // --- Pré-cadastro (caderneta) --------------------------------------------------------

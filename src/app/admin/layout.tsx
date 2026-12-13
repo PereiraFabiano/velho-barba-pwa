@@ -1,6 +1,7 @@
 import { Suspense, type ReactNode } from 'react'
 import { Cabecalho } from '@/components/cabecalho'
 import { NavEquipe } from '@/components/admin/nav-equipe'
+import { ConteudoEquipe } from '@/components/admin/conteudo-equipe'
 import { Carregando } from '@/components/ui/carregando'
 import { requireRole } from '@/lib/auth'
 
@@ -19,7 +20,7 @@ async function AreaEquipe({ children }: { children: ReactNode }) {
   return (
     <>
       <Cabecalho nome={profile.nome_completo} subtitulo={profile.role === 'admin' ? 'Administrador' : 'Barbeiro'} />
-      <main className="mx-auto max-w-3xl px-4 pt-5 pb-28 sm:px-5">{children}</main>
+      <ConteudoEquipe>{children}</ConteudoEquipe>
       <NavEquipe />
     </>
   )

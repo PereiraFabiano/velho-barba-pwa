@@ -711,6 +711,9 @@ begin
     end loop;
   end if;
 
+  -- Horários futuros marcados como avulso (sem crédito na época) passam a usar o pacote novo
+  perform public.vincular_agendamentos_ao_pacote(v_pacote);
+
   return v_pacote;
 end;
 $$;
@@ -1053,6 +1056,7 @@ as $$
 declare
   v_pacote           public.client_packages%rowtype;
   v_checar_barbeiro  boolean;
+  v_vinculando       boolean := false;
 begin
   if tg_op = 'UPDATE' then
     if old.status <> 'agendado' and (
@@ -1062,10 +1066,15 @@ begin
       or new.barber_id is distinct from old.barber_id) then
       raise exception 'Agendamento já finalizado não pode ser alterado.' using errcode = 'P0001';
     end if;
+
+    v_vinculando := old.status = 'agendado' and new.status = 'agendado'
+      and old.tipo = 'avulso' and old.client_package_id is null
+      and new.tipo = 'pacote' and new.client_package_id is not null;
+
     if new.client_id is distinct from old.client_id
        or new.service_id is distinct from old.service_id
-       or new.client_package_id is distinct from old.client_package_id
-       or new.tipo is distinct from old.tipo then
+       or (not v_vinculando and (new.client_package_id is distinct from old.client_package_id
+                                 or new.tipo is distinct from old.tipo)) then
       raise exception 'Para trocar cliente, serviço ou pacote, cancele e crie um novo agendamento.' using errcode = 'P0001';
     end if;
   else
@@ -1094,7 +1103,7 @@ begin
     raise exception 'Barbeiro inválido.' using errcode = 'P0002';
   end if;
 
-  if tg_op = 'INSERT' and new.tipo = 'pacote' then
+  if (tg_op = 'INSERT' and new.tipo = 'pacote') or v_vinculando then
     select * into v_pacote from public.client_packages where id = new.client_package_id;
     if not found or v_pacote.client_id <> new.client_id then
       raise exception 'O pacote informado não pertence a este cliente.' using errcode = '42501';
@@ -1113,6 +1122,8 @@ begin
     else
       new.valor_centavos := null;
     end if;
+  elsif v_vinculando then
+    new.valor_centavos := null;  -- deixou de ser avulso: não entra na receita de avulsos
   end if;
 
   if new.tipo = 'pacote' and new.status = 'agendado' then
@@ -1133,7 +1144,7 @@ create trigger appointments_validar
   before insert or update on public.appointments
   for each row execute function public.appointments_validar();
 
--- Reserva ao agendar, consome ao concluir, libera ao cancelar/faltar.
+-- Reserva ao agendar (ou ao vincular um avulso ao pacote), consome ao concluir, libera ao cancelar/faltar.
 create or replace function public.appointments_movimentar_creditos()
 returns trigger
 language plpgsql
@@ -1141,10 +1152,18 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_credito public.client_package_credits%rowtype;
+  v_credito   public.client_package_credits%rowtype;
+  v_reservar  boolean;
 begin
   if new.tipo <> 'pacote' then
     return null;
+  end if;
+
+  if tg_op = 'INSERT' then
+    v_reservar := true;
+  else
+    -- avulso vinculado a um pacote (vincular_agendamentos_ao_pacote)
+    v_reservar := old.client_package_id is null and new.status = 'agendado';
   end if;
 
   select * into v_credito
@@ -1152,7 +1171,7 @@ begin
   where client_package_id = new.client_package_id and service_id = new.service_id
   for update;
 
-  if tg_op = 'INSERT' then
+  if v_reservar then
     if not found then
       raise exception 'Este pacote não inclui o serviço escolhido.' using errcode = 'P0001';
     end if;
@@ -1194,15 +1213,62 @@ $$;
 
 drop trigger if exists appointments_movimentar_creditos on public.appointments;
 create trigger appointments_movimentar_creditos
-  after insert or update of status on public.appointments
+  after insert or update of status, client_package_id on public.appointments
   for each row execute function public.appointments_movimentar_creditos();
+
+-- Vincula ao pacote os agendamentos futuros AVULSOS do cliente, do mais próximo ao mais distante,
+-- enquanto houver saldo do serviço e a data estiver na validade. Reserva via trigger. Uso interno.
+create or replace function public.vincular_agendamentos_ao_pacote(p_client_package_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_pacote  public.client_packages%rowtype;
+  v_ag      record;
+  v_total   integer := 0;
+begin
+  select * into v_pacote from public.client_packages where id = p_client_package_id for update;
+  if not found or v_pacote.status <> 'ativo' then
+    return 0;
+  end if;
+
+  for v_ag in
+    select a.id, a.service_id
+    from public.appointments a
+    where a.client_id = v_pacote.client_id
+      and a.status = 'agendado'
+      and a.client_package_id is null
+      and a.data_hora_inicio > now()
+      and (v_pacote.data_vencimento is null
+           or (a.data_hora_inicio at time zone 'America/Sao_Paulo')::date <= v_pacote.data_vencimento)
+    order by a.data_hora_inicio, a.created_at
+    for update of a
+  loop
+    if exists (
+      select 1 from public.client_package_credits c
+      where c.client_package_id = v_pacote.id and c.service_id = v_ag.service_id
+        and c.quantidade_total - c.quantidade_usada - c.quantidade_reservada > 0
+    ) then
+      update public.appointments
+         set client_package_id = v_pacote.id, tipo = 'pacote'
+       where id = v_ag.id;
+      v_total := v_total + 1;
+    end if;
+  end loop;
+
+  return v_total;
+end;
+$$;
 
 -- -----------------------------------------------------------------------------
 -- Agenda (Fase 3): expediente, bloqueios, horários livres e RPCs de agendamento
 -- Regras fixas (espelhadas em src/lib/agenda.ts):
 --   * cliente agenda com no mínimo 30 min de antecedência; equipe, a partir de agora
---   * horizonte de 60 dias
---   * cliente pode ter no máximo 3 agendamentos futuros em aberto
+--   * horizonte de 365 dias (agenda do ano todo)
+--   * cliente pode ter no máximo 60 agendamentos futuros em aberto
+--   * cliente sem crédito válido na data agenda como avulso; vender_pacote abate esses horários depois
 --   * cliente cancela até 2 h antes; depois disso só a equipe
 -- -----------------------------------------------------------------------------
 
@@ -1283,7 +1349,7 @@ as $$
   with cfg as (
     select make_interval(mins => s.duracao_minutos) as dur,
            greatest(p_data_inicio, public.hoje_sp()) as d0,
-           least(p_data_fim, public.hoje_sp() + 60) as d1,
+           least(p_data_fim, public.hoje_sp() + 365) as d1,
            now() + case when public.is_staff() then interval '0 minutes' else interval '30 minutes' end as minimo
     from public.services s
     where s.id = p_service_id and s.ativo and public.app_profile_id() is not null
@@ -1400,8 +1466,8 @@ begin
 
   if not v_staff then
     if (select count(*) from public.appointments a
-        where a.client_id = v_cliente and a.status = 'agendado' and a.data_hora_inicio > now()) >= 3 then
-      raise exception 'Você já tem 3 horários marcados. Cancele um deles ou fale com a barbearia.' using errcode = 'P0001';
+        where a.client_id = v_cliente and a.status = 'agendado' and a.data_hora_inicio > now()) >= 60 then
+      raise exception 'Você já tem 60 horários marcados. Cancele um deles ou fale com a barbearia.' using errcode = 'P0001';
     end if;
   end if;
 
@@ -1440,7 +1506,10 @@ begin
     limit 1
     for update of cp;
 
-    if v_pacote is null and p_modo = 'pacote' then
+    -- Cliente sem crédito válido na data (sem pacote, sem saldo ou depois do vencimento): entra como
+    -- avulso — se renovar o pacote antes, vender_pacote abate o horário automaticamente.
+    -- A equipe que escolheu "pacote" explicitamente continua recebendo o motivo.
+    if v_pacote is null and p_modo = 'pacote' and v_staff then
       -- Diferencia "sem saldo" de "saldo que vence antes da data escolhida"
       select max(cp.data_vencimento) into v_venc
       from public.client_packages cp
@@ -1546,6 +1615,154 @@ begin
   update public.appointments
      set status = p_status, status_alterado_por = public.app_profile_id(), status_alterado_em = now()
    where id = p_appointment_id;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Feriados nacionais pré-bloqueados (2026–2028) e desbloqueio rápido
+-- -----------------------------------------------------------------------------
+
+-- Registro de quais feriados já foram carregados: reexecutar o script não duplica o bloqueio
+-- nem recria um feriado que a equipe desbloqueou de propósito.
+create table if not exists public.feriados_nacionais_carga (
+  data          date primary key,
+  nome          text not null,
+  carregado_em  timestamptz not null default now()
+);
+comment on table public.feriados_nacionais_carga is
+  'Feriados nacionais já lançados em schedule_blocks. Apagar a linha faz a próxima carga lançar o feriado de novo.';
+alter table public.feriados_nacionais_carga enable row level security;
+
+with feriados (data, nome) as (
+  values
+    (date '2026-01-01', 'Confraternização Universal'),
+    (date '2026-04-03', 'Sexta-feira Santa'),
+    (date '2026-04-21', 'Tiradentes'),
+    (date '2026-05-01', 'Dia do Trabalho'),
+    (date '2026-09-07', 'Independência do Brasil'),
+    (date '2026-10-12', 'Nossa Senhora Aparecida'),
+    (date '2026-11-02', 'Finados'),
+    (date '2026-11-15', 'Proclamação da República'),
+    (date '2026-11-20', 'Dia Nacional de Zumbi e da Consciência Negra'),
+    (date '2026-12-25', 'Natal'),
+    (date '2027-01-01', 'Confraternização Universal'),
+    (date '2027-03-26', 'Sexta-feira Santa'),
+    (date '2027-04-21', 'Tiradentes'),
+    (date '2027-05-01', 'Dia do Trabalho'),
+    (date '2027-09-07', 'Independência do Brasil'),
+    (date '2027-10-12', 'Nossa Senhora Aparecida'),
+    (date '2027-11-02', 'Finados'),
+    (date '2027-11-15', 'Proclamação da República'),
+    (date '2027-11-20', 'Dia Nacional de Zumbi e da Consciência Negra'),
+    (date '2027-12-25', 'Natal'),
+    (date '2028-01-01', 'Confraternização Universal'),
+    (date '2028-04-14', 'Sexta-feira Santa'),
+    (date '2028-04-21', 'Tiradentes'),
+    (date '2028-05-01', 'Dia do Trabalho'),
+    (date '2028-09-07', 'Independência do Brasil'),
+    (date '2028-10-12', 'Nossa Senhora Aparecida'),
+    (date '2028-11-02', 'Finados'),
+    (date '2028-11-15', 'Proclamação da República'),
+    (date '2028-11-20', 'Dia Nacional de Zumbi e da Consciência Negra'),
+    (date '2028-12-25', 'Natal')
+),
+novos as (
+  insert into public.feriados_nacionais_carga (data, nome)
+  select f.data, f.nome from feriados f
+  on conflict (data) do nothing
+  returning data, nome
+)
+insert into public.schedule_blocks (barber_id, inicio, fim, motivo)
+select null,
+       n.data::timestamp at time zone 'America/Sao_Paulo',
+       (n.data + 1)::timestamp at time zone 'America/Sao_Paulo',
+       'Feriado: ' || n.nome
+from novos n
+where not exists (  -- já bloqueado à mão (barbearia inteira, dia inteiro)
+  select 1 from public.schedule_blocks b
+  where b.barber_id is null
+    and b.inicio <= n.data::timestamp at time zone 'America/Sao_Paulo'
+    and b.fim >= (n.data + 1)::timestamp at time zone 'America/Sao_Paulo'
+);
+
+-- Libera um bloqueio num dia (ou o bloqueio inteiro, se p_data for nulo).
+--   p_barber_id nulo   = libera para todos que o bloqueio atinge (bloqueio geral: só admin).
+--   p_barber_id = X    = abre só a agenda de X; num bloqueio da barbearia inteira, os demais
+--                        barbeiros continuam bloqueados (o bloqueio geral vira um por barbeiro).
+-- Barbeiro só libera a própria agenda; admin libera qualquer uma.
+-- Partes do bloqueio fora do dia escolhido continuam valendo.
+create or replace function public.desbloquear_dia(
+  p_block_id   uuid,
+  p_data       date default null,
+  p_barber_id  uuid default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_eu     uuid := public.app_profile_id();
+  v_admin  boolean := public.is_admin();
+  v_b      public.schedule_blocks%rowtype;
+  v_ini    timestamptz;
+  v_fim    timestamptz;
+begin
+  if not public.is_staff() then
+    raise exception 'Apenas a equipe pode alterar bloqueios.' using errcode = '42501';
+  end if;
+
+  select * into v_b from public.schedule_blocks where id = p_block_id for update;
+  if not found then
+    raise exception 'Bloqueio não encontrado (talvez já tenha sido removido).' using errcode = 'P0002';
+  end if;
+
+  if not v_admin then
+    if coalesce(p_barber_id, v_b.barber_id) is distinct from v_eu
+       or (v_b.barber_id is not null and v_b.barber_id <> v_eu) then
+      raise exception 'Você só pode abrir a sua própria agenda.' using errcode = '42501';
+    end if;
+  end if;
+  if p_barber_id is not null and v_b.barber_id is not null and v_b.barber_id <> p_barber_id then
+    raise exception 'Este bloqueio é de outro barbeiro.' using errcode = '22023';
+  end if;
+  if p_barber_id is not null and v_b.barber_id is null and not exists (
+    select 1 from public.profiles where id = p_barber_id and role in ('barber', 'admin') and ativo
+  ) then
+    raise exception 'Barbeiro inválido.' using errcode = 'P0002';
+  end if;
+
+  -- Trecho liberado: o dia pedido (no fuso da barbearia) dentro do bloqueio
+  if p_data is null then
+    v_ini := v_b.inicio;
+    v_fim := v_b.fim;
+  else
+    v_ini := greatest(v_b.inicio, p_data::timestamp at time zone 'America/Sao_Paulo');
+    v_fim := least(v_b.fim, (p_data + 1)::timestamp at time zone 'America/Sao_Paulo');
+    if v_fim <= v_ini then
+      raise exception 'Este bloqueio não vale para o dia escolhido.' using errcode = '22023';
+    end if;
+  end if;
+
+  delete from public.schedule_blocks where id = v_b.id;
+
+  -- Partes antes/depois do trecho liberado continuam bloqueadas
+  if v_b.inicio < v_ini then
+    insert into public.schedule_blocks (barber_id, inicio, fim, motivo, criado_por)
+    values (v_b.barber_id, v_b.inicio, v_ini, v_b.motivo, v_b.criado_por);
+  end if;
+  if v_fim < v_b.fim then
+    insert into public.schedule_blocks (barber_id, inicio, fim, motivo, criado_por)
+    values (v_b.barber_id, v_fim, v_b.fim, v_b.motivo, v_b.criado_por);
+  end if;
+
+  -- Bloqueio geral aberto para um barbeiro só: os outros seguem bloqueados no trecho
+  if v_b.barber_id is null and p_barber_id is not null then
+    insert into public.schedule_blocks (barber_id, inicio, fim, motivo, criado_por)
+    select p.id, v_ini, v_fim, v_b.motivo, v_b.criado_por
+    from public.profiles p
+    where p.role in ('barber', 'admin') and p.ativo and p.id <> p_barber_id;
+  end if;
 end;
 $$;
 
@@ -1819,6 +2036,12 @@ create policy schedule_blocks_write on public.schedule_blocks
   using ((select public.is_admin()) or ((select public.is_staff()) and barber_id = (select public.app_profile_id())))
   with check ((select public.is_admin()) or ((select public.is_staff()) and barber_id = (select public.app_profile_id())));
 
+-- feriados_nacionais_carga: só a equipe lê; escrita só pelo script de carga
+drop policy if exists feriados_nacionais_carga_select on public.feriados_nacionais_carga;
+create policy feriados_nacionais_carga_select on public.feriados_nacionais_carga
+  for select to authenticated
+  using ((select public.is_staff()));
+
 -- -----------------------------------------------------------------------------
 -- Privilégios
 -- Concedidos EXPLICITAMENTE: não dependemos dos default privileges do projeto
@@ -1832,6 +2055,10 @@ grant select, insert, update, delete on table
   public.barber_hours, public.schedule_blocks
 to authenticated;
 grant all on all tables in schema public to service_role;
+
+-- Registro da carga de feriados: só leitura (equipe, pelo RLS); escrita só pelo script
+revoke all on public.feriados_nacionais_carga from anon, authenticated;
+grant select on public.feriados_nacionais_carga to authenticated;
 
 -- Pacotes, créditos, agendamentos e histórico: somente leitura pela API (escrita só por RPC).
 revoke insert, update, delete, truncate on public.client_packages, public.client_package_credits,
@@ -1880,7 +2107,8 @@ revoke execute on function
   public.finalizar_agendamento(uuid, public.status_agendamento),
   public.painel_financeiro(date, date), public.valores_pacotes(uuid), public.observacoes_agendamentos(uuid[]),
   public.expirar_pacotes_vencidos(), public.sincronizar_status_pacote(),
-  public.appointments_validar(), public.appointments_movimentar_creditos()
+  public.appointments_validar(), public.appointments_movimentar_creditos(),
+  public.vincular_agendamentos_ao_pacote(uuid), public.desbloquear_dia(uuid, date, uuid)
   from public, anon, authenticated;
 
 -- anon também precisa: policies de services (leitura pública) chamam is_staff(). Retornam nulo/false sem login.
@@ -1902,4 +2130,5 @@ grant execute on function
   public.finalizar_agendamento(uuid, public.status_agendamento),
   public.painel_financeiro(date, date), public.valores_pacotes(uuid), public.observacoes_agendamentos(uuid[])
   to authenticated;
+grant execute on function public.desbloquear_dia(uuid, date, uuid) to authenticated;
 grant execute on function public.expirar_pacotes_vencidos() to service_role;

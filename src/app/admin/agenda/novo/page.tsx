@@ -13,6 +13,9 @@ import { AssistenteAgendamento, lerParamsAssistente, type ParamsAssistente } fro
 
 export const metadata: Metadata = { title: 'Agendar cliente' }
 
+/** Pré-seleção vinda da agenda (clique num horário livre) sobrevive à escolha do cliente. */
+const MANTER_NA_BUSCA = ['data', 'barbeiro', 'hora']
+
 export default function NovoAgendamentoPage({ searchParams }: PageProps<'/admin/agenda/novo'>) {
   return (
     <div className="space-y-5">
@@ -52,7 +55,7 @@ async function Novo({ searchParams }: Pick<PageProps<'/admin/agenda/novo'>, 'sea
   }
 
   const trocar = new URLSearchParams(
-    Object.entries(params).filter(([k]) => k === 'data' || k === 'barbeiro') as [string, string][],
+    Object.entries(params).filter(([k]) => MANTER_NA_BUSCA.includes(k)) as [string, string][],
   )
 
   return (
@@ -96,7 +99,7 @@ async function EscolherCliente({ params, q }: { params: ParamsAssistente; q: str
         : consulta.ilike('nome_completo', `%${q}%`)
   }
   const clientes = exigir(await consulta, 'clientes_agendamento')
-  const manter = Object.entries(params).filter(([k]) => k === 'data' || k === 'barbeiro') as [string, string][]
+  const manter = Object.entries(params).filter(([k]) => MANTER_NA_BUSCA.includes(k)) as [string, string][]
 
   return (
     <section className="space-y-3">
