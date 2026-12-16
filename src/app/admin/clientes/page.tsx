@@ -6,6 +6,7 @@ import { ChevronRight, Search, UserPlus } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { exigir } from '@/lib/dados'
 import { formatarTelefone } from '@/lib/format'
+import { VoltarEquipe } from '@/components/ui/voltar'
 import { Carregando } from '@/components/ui/carregando'
 
 export const metadata: Metadata = { title: 'Clientes' }
@@ -13,6 +14,7 @@ export const metadata: Metadata = { title: 'Clientes' }
 export default function ClientesPage(props: PageProps<'/admin/clientes'>) {
   return (
     <div className="space-y-4">
+      <VoltarEquipe />
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-lg font-semibold">Clientes</h1>
         <Link

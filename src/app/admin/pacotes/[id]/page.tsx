@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { exigir, servicosAtivos } from '@/lib/dados'
 import { Carregando } from '@/components/ui/carregando'
-import { Voltar } from '@/components/ui/voltar'
+import { VoltarEquipe } from '@/components/ui/voltar'
 import { ModeloForm } from '../modelo-form'
 
 export const metadata: Metadata = { title: 'Editar modelo de pacote' }
@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: 'Editar modelo de pacote' }
 export default function EditarModeloPage(props: PageProps<'/admin/pacotes/[id]'>) {
   return (
     <div className="space-y-5">
-      <Voltar href="/admin/pacotes">Modelos</Voltar>
+      <VoltarEquipe href="/admin/pacotes">Modelos</VoltarEquipe>
       <h1 className="text-lg font-semibold">Editar modelo</h1>
       <Suspense fallback={<Carregando />}>
         <Formulario params={props.params} />

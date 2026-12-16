@@ -8,7 +8,7 @@ import { createClient } from '@/lib/supabase/server'
 import { exigir } from '@/lib/dados'
 import { formatarTelefone } from '@/lib/format'
 import { Carregando } from '@/components/ui/carregando'
-import { Voltar } from '@/components/ui/voltar'
+import { VoltarEquipe } from '@/components/ui/voltar'
 import { AssistenteAgendamento, lerParamsAssistente, type ParamsAssistente } from '@/components/agenda/assistente'
 
 export const metadata: Metadata = { title: 'Agendar cliente' }
@@ -19,7 +19,7 @@ const MANTER_NA_BUSCA = ['data', 'barbeiro', 'hora']
 export default function NovoAgendamentoPage({ searchParams }: PageProps<'/admin/agenda/novo'>) {
   return (
     <div className="space-y-5">
-      <Voltar href="/admin/agenda">Agenda</Voltar>
+      <VoltarEquipe href="/admin/agenda">Agenda</VoltarEquipe>
       <h1 className="text-lg font-semibold">Agendar cliente</h1>
       <Suspense fallback={<Carregando />}>
         <Novo searchParams={searchParams} />

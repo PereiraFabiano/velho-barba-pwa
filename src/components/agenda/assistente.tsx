@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
-import { CalendarDays, ChevronRight, Clock, Info, Package, Scissors, Shuffle, UserRound, Users } from 'lucide-react'
+import { CalendarDays, Clock, Info, Package, Scissors, Shuffle, UserRound, Users } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import {
   horariosLivres,
@@ -10,13 +10,12 @@ import {
   servicosAtivos,
   type PacoteCliente,
 } from '@/lib/dados'
-import { DIAS_VISIVEIS_AGENDA, dataDaUrl } from '@/lib/agenda'
+import { DIAS_VISIVEIS_AGENDA, agruparHorarios, dataDaUrl, type SlotLivre } from '@/lib/agenda'
 import {
   dataSP,
   formatarData,
   formatarDataAmigavel,
   formatarHora,
-  formatarMesAno,
   formatarMoeda,
   hojeSP,
   primeiroNome,
@@ -25,7 +24,9 @@ import {
 import { disponivel } from '@/components/ui/creditos'
 import { Aviso } from '@/components/ui/form'
 import { ConfirmarAgendamento, type OpcaoPagamento } from '@/components/agenda/confirmar-agendamento'
-import { CalendarioAgendamento, somarMes } from '@/components/agenda/calendario-agendamento'
+import { somarMes } from '@/components/agenda/calendario-agendamento'
+import { EscolhaHorario } from '@/components/agenda/escolha-horario'
+import { IndicadorLink } from '@/components/agenda/indicador-link'
 
 export type ParamsAssistente = {
   servico?: string
@@ -54,8 +55,7 @@ export function lerParamsAssistente(sp: Record<string, string | string[] | undef
   return p
 }
 
-/** Um horário livre e os barbeiros livres nele. */
-type Slot = { inicio: string; fim: string; barbeiros: string[] }
+type Slot = SlotLivre
 
 type CreditoServico = { pacote: PacoteCliente; livres: number }
 
@@ -150,6 +150,7 @@ export async function AssistenteAgendamento({
                     ) : (
                       <span className="shrink-0 font-semibold text-zinc-200">{formatarMoeda(s.preco_avulso_centavos)}</span>
                     )}
+                    <IndicadorLink />
                   </Link>
                 </li>
               )
@@ -234,14 +235,7 @@ export async function AssistenteAgendamento({
   const horariosDoDia = async (dia: string) => {
     const livres = await horariosLivres(supabase, { serviceId: servico.id, de: dia, ate: dia, barberId })
     // horário -> barbeiros livres
-    const slots = new Map<number, Slot>()
-    for (const h of livres) {
-      const chave = new Date(h.inicio).getTime()
-      const slot = slots.get(chave) ?? { inicio: h.inicio, fim: h.fim, barbeiros: [] }
-      slot.barbeiros.push(h.barber_id)
-      slots.set(chave, slot)
-    }
-    return slots
+    return new Map((agruparHorarios(livres).get(dia) ?? []).map((s) => [new Date(s.inicio).getTime(), s] as const))
   }
 
   const dataPedida = params.data ? dataDaUrl(params.data, '') : ''
@@ -279,7 +273,8 @@ export async function AssistenteAgendamento({
     // Dia pedido se tiver vaga; senão o primeiro dia disponível do mês
     const diaSel = dataPedida && disponiveis.includes(dataPedida) ? dataPedida : (disponiveis[0] ?? null)
     const slotsDia = diaSel ? [...(await horariosDoDia(diaSel)).values()] : []
-    const proximoMes = mes < ultimoMes ? somarMes(mes, 1) : null
+    // Parâmetros fixos dos links do passo 3 (mes/data/inicio são do componente do navegador)
+    const parametros: Record<string, string> = { ...fixos, servico: servico.id, barbeiro: params.barbeiro! }
 
     return (
       <div className="space-y-5">
@@ -295,79 +290,27 @@ export async function AssistenteAgendamento({
           </Aviso>
         )}
         <Passo numero={3} titulo="Quando?">
-            {/* Calendário com largura limitada; a partir de md fica ao lado dos horários (tudo visível sem rolar) */}
-            <div className="grid gap-4 md:grid-cols-[20rem_minmax(0,1fr)] md:items-start">
-              <div className="mx-auto w-full max-w-sm md:sticky md:top-4">
-              <CalendarioAgendamento
-                mes={mes}
-                dias={diasMes}
-                selecionado={diaSel}
-                hoje={hoje}
-                ultimoDia={ultimoDia}
-                linkDia={(d) => link({ mes, data: d, inicio: undefined, com: undefined, hora: undefined })}
-                linkMes={(m) => link({ mes: m, data: undefined, inicio: undefined, com: undefined, hora: undefined })}
-              />
-              </div>
-              <div className="min-w-0 space-y-4">
-              {avisoLimite}
-              {!diaSel ? (
-                <Vazio>
-                  Nenhum horário livre em {formatarMesAno(`${mes}-01`)}
-                  {qualquer ? '' : ' com este barbeiro'}.
-                  {proximoMes && (
-                    <>
-                      {' '}
-                      <Link
-                        href={link({ mes: proximoMes, data: undefined, inicio: undefined, com: undefined, hora: undefined })}
-                        scroll={false}
-                        className="text-amber-400 underline"
-                      >
-                        Ver o próximo mês
-                      </Link>
-                    </>
-                  )}
-                  {!qualquer && atendem.length > 1 && (
-                    <>
-                      {' '}
-                      <Link
-                        href={link({ barbeiro: 'qualquer', inicio: undefined, com: undefined, hora: undefined })}
-                        className="text-amber-400 underline"
-                      >
-                        Ver horários de qualquer barbeiro
-                      </Link>
-                    </>
-                  )}
-                </Vazio>
-              ) : (
-                <div>
-                  <p className="mb-2 text-sm text-zinc-400 first-letter:uppercase">{formatarDataAmigavel(diaSel, hoje)}</p>
-                  {slotsDia.length ? (
-                    <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4" aria-label="Horários livres">
-                      {slotsDia.map((s) => (
-                        <li key={s.inicio}>
-                          <Link
-                            href={link({ mes, data: diaSel, inicio: s.inicio, com: undefined, hora: undefined })}
-                            className="flex flex-col items-center rounded-xl border border-zinc-800 bg-zinc-900 py-3 font-semibold tabular-nums transition hover:border-amber-500/60 active:scale-95"
-                          >
-                            {formatarHora(s.inicio)}
-                            {qualquer && (
-                              <span className="text-[10px] font-normal text-zinc-500">
-                                {s.barbeiros.length > 1
-                                  ? `${s.barbeiros.length} livres`
-                                  : primeiroNome(nomeBarbeiro(s.barbeiros[0]))}
-                              </span>
-                            )}
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <Vazio>Os horários deste dia acabaram de ser ocupados. Escolha outro dia.</Vazio>
-                  )}
-                </div>
-              )}
-              </div>
-          </div>
+          {/* Troca de dia/mês no navegador (sem recarregar a página), com cache dos horários */}
+          <EscolhaHorario
+            key={`${servico.id}|${params.barbeiro}|${mes}|${diaSel}|${inicioPedido ?? ''}`}
+            caminho={base}
+            parametros={parametros}
+            serviceId={servico.id}
+            barberId={barberId}
+            nomes={Object.fromEntries(barbeiros.map((b) => [b.id, b.nome_completo]))}
+            hoje={hoje}
+            ultimoDia={ultimoDia}
+            mesInicial={mes}
+            diasIniciais={diasMes}
+            diaInicial={diaSel}
+            slotsIniciais={slotsDia}
+            aviso={avisoLimite}
+            linkQualquer={
+              !qualquer && atendem.length > 1
+                ? link({ barbeiro: 'qualquer', mes: undefined, data: undefined, inicio: undefined, com: undefined, hora: undefined })
+                : null
+            }
+          />
         </Passo>
       </div>
     )
@@ -573,7 +516,7 @@ function OpcaoLink({
         <span className="block font-medium">{titulo}</span>
         {descricao && <span className="block text-xs text-zinc-500">{descricao}</span>}
       </span>
-      <ChevronRight className="size-4 text-zinc-600" aria-hidden />
+      <IndicadorLink />
     </Link>
   )
 }

@@ -17,10 +17,12 @@ import {
   visaoDaUrl,
   type Visao,
 } from '@/lib/planner'
+import { VoltarEquipe } from '@/components/ui/voltar'
 import { Carregando } from '@/components/ui/carregando'
 import { Aviso } from '@/components/ui/form'
 import { SeletorData } from '@/components/agenda/seletor-data'
 import { MiniCalendario } from '@/components/agenda/mini-calendario'
+import { AreaTransicao, LinkTransicao, ProvedorTransicao } from '@/components/agenda/transicao'
 import { CardAgendamento, type SaldoServico } from '@/components/agenda/card-agendamento'
 import {
   FaixasBloqueio,
@@ -36,6 +38,7 @@ export const metadata: Metadata = { title: 'Agenda' }
 export default function AgendaPage({ searchParams }: PageProps<'/admin/agenda'>) {
   return (
     <div className="space-y-4">
+      <VoltarEquipe />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-lg font-semibold">Agenda</h1>
         <Link
@@ -235,6 +238,7 @@ async function Agenda({ searchParams }: Pick<PageProps<'/admin/agenda'>, 'search
   ]
 
   return (
+    <ProvedorTransicao>
     <div className="space-y-4">
       {sp.aviso === 'agendado' && <Aviso tipo="sucesso">Cliente agendado.</Aviso>}
 
@@ -252,19 +256,17 @@ async function Agenda({ searchParams }: Pick<PageProps<'/admin/agenda'>, 'search
           {filtros.map((f) => {
             const ativo = f.valor === filtro
             return (
-              <Link
+              <LinkTransicao
                 key={f.valor}
                 href={url({ barbeiro: f.valor })}
-                aria-current={ativo ? 'page' : undefined}
-                className={`flex shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-sm transition ${
-                  ativo
-                    ? (f.cor?.chipAtivo ?? 'border-zinc-200 bg-zinc-100 text-zinc-950') + ' font-semibold'
-                    : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700'
-                }`}
+                ativo={ativo}
+                classeAtivo={(f.cor?.chipAtivo ?? 'border-zinc-200 bg-zinc-100 text-zinc-950') + ' font-semibold'}
+                classeInativo="border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700"
+                className="group flex shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-sm transition"
               >
-                {f.cor && <span className={`size-2.5 rounded-full ${ativo ? 'bg-zinc-950/70' : f.cor.ponto}`} aria-hidden />}
+                {f.cor && <span className={`size-2.5 rounded-full ${f.cor.ponto} group-aria-[current]:bg-zinc-950/70`} aria-hidden />}
                 {f.rotulo}
-              </Link>
+              </LinkTransicao>
             )
           })}
         </nav>
@@ -286,7 +288,8 @@ async function Agenda({ searchParams }: Pick<PageProps<'/admin/agenda'>, 'search
           {miniCalendario}
         </aside>
 
-        <div className="min-w-0 space-y-4">
+        <AreaTransicao className="min-w-0">
+        <div className="space-y-4">
           {visoes.map(({ visao, classe }) => {
             const { dias } = periodoDaVisao(visao, data)
             const ctx: ContextoPlanner = {
@@ -303,28 +306,28 @@ async function Agenda({ searchParams }: Pick<PageProps<'/admin/agenda'>, 'search
                 {/* Navegação do período + troca de visão */}
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <Link
+                    <LinkTransicao
                       href={url({ data: deslocar(visao, data, -1) })}
                       aria-label="Período anterior"
                       className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
                     >
                       <ChevronLeft className="size-5" aria-hidden />
-                    </Link>
+                    </LinkTransicao>
                     <div className="min-w-0 flex-1 text-center md:flex-none md:px-2 md:text-left">
                       <p className="truncate font-semibold first-letter:uppercase">{titulo}</p>
                       {!contemHoje && (
-                        <Link href={url({ data: hoje })} className="text-xs text-amber-400">
+                        <LinkTransicao href={url({ data: hoje })} className="text-xs text-amber-400">
                           Voltar para hoje
-                        </Link>
+                        </LinkTransicao>
                       )}
                     </div>
-                    <Link
+                    <LinkTransicao
                       href={url({ data: deslocar(visao, data, 1) })}
                       aria-label="Próximo período"
                       className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
                     >
                       <ChevronRight className="size-5" aria-hidden />
-                    </Link>
+                    </LinkTransicao>
                     <SeletorData
                       valor={data}
                       base="/admin/agenda"
@@ -333,16 +336,16 @@ async function Agenda({ searchParams }: Pick<PageProps<'/admin/agenda'>, 'search
                   </div>
                   <div role="group" aria-label="Visualização" className="flex rounded-xl border border-zinc-800 bg-zinc-900 p-1">
                     {(['dia', 'semana', 'mes'] as const).map((v) => (
-                      <Link
+                      <LinkTransicao
                         key={v}
                         href={url({ visao: v })}
-                        aria-current={v === visao ? 'page' : undefined}
-                        className={`rounded-lg px-3 py-1.5 text-sm transition ${
-                          v === visao ? 'bg-amber-500 font-semibold text-zinc-950' : 'text-zinc-400 hover:text-zinc-100'
-                        }`}
+                        ativo={v === visao}
+                        classeAtivo="bg-amber-500 font-semibold text-zinc-950"
+                        classeInativo="text-zinc-400 hover:text-zinc-100"
+                        className="rounded-lg px-3 py-1.5 text-sm transition"
                       >
                         {ROTULO_VISAO[v]}
-                      </Link>
+                      </LinkTransicao>
                     ))}
                   </div>
                 </div>
@@ -407,8 +410,10 @@ async function Agenda({ searchParams }: Pick<PageProps<'/admin/agenda'>, 'search
             )
           })}
         </div>
+        </AreaTransicao>
       </div>
     </div>
+    </ProvedorTransicao>
   )
 }
 

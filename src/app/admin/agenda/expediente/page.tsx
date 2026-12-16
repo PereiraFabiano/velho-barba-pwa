@@ -8,7 +8,7 @@ import { formatarData, formatarDataHora, formatarHorario, hojeSP } from '@/lib/f
 import { ehFeriado } from '@/lib/planner'
 import type { DiaExpediente } from '@/lib/validation/agenda'
 import { Carregando } from '@/components/ui/carregando'
-import { Voltar } from '@/components/ui/voltar'
+import { VoltarEquipe } from '@/components/ui/voltar'
 import { ExpedienteForm } from '@/components/agenda/expediente-form'
 import { BloqueioForm, RemoverBloqueio } from '@/components/agenda/bloqueio-form'
 
@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: 'Expediente e folgas' }
 export default function ExpedientePage() {
   return (
     <div className="space-y-5">
-      <Voltar href="/admin/agenda">Agenda</Voltar>
+      <VoltarEquipe href="/admin/agenda">Agenda</VoltarEquipe>
       <h1 className="text-lg font-semibold">Expediente e folgas</h1>
       <Suspense fallback={<Carregando />}>
         <Expediente />

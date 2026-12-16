@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { formatarDiaMes, formatarDiaSemana, formatarMesAno } from '@/lib/format'
@@ -19,6 +18,7 @@ export function somarMes(mes: string, n: number) {
  * Status de cada dia pela RPC resumo_mes_cliente (serviço + barbeiro escolhidos):
  * só os dias com horário livre são clicáveis; lotado (laranja) e bloqueado (vermelho) ficam desabilitados;
  * dias passados ou fora da janela de agendamento ficam apagados.
+ * Sem navegação: o toque chama `aoEscolherDia`/`aoTrocarMes` e o pai troca o estado na hora (ver escolha-horario.tsx).
  */
 export function CalendarioAgendamento({
   mes,
@@ -26,8 +26,9 @@ export function CalendarioAgendamento({
   selecionado,
   hoje,
   ultimoDia,
-  linkDia,
-  linkMes,
+  carregando = false,
+  aoEscolherDia,
+  aoTrocarMes,
 }: {
   /** AAAA-MM exibido */
   mes: string
@@ -36,8 +37,10 @@ export function CalendarioAgendamento({
   hoje: string
   /** último dia agendável (AAAA-MM-DD) */
   ultimoDia: string
-  linkDia: (data: string) => string
-  linkMes: (mes: string) => string
+  /** Status do mês ainda chegando: dias da janela pulsam, sem clique. */
+  carregando?: boolean
+  aoEscolherDia: (data: string) => void
+  aoTrocarMes: (mes: string) => void
 }) {
   const grade = gradeDoMes(`${mes}-01`)
   const porData = new Map(dias.map((d) => [d.data, d.status]))
@@ -48,18 +51,23 @@ export function CalendarioAgendamento({
   return (
     <div className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-3">
       <div className="flex items-center gap-1">
-        <NavMes href={anterior ? linkMes(anterior) : null} rotulo="Mês anterior">
+        <NavMes aoClicar={anterior ? () => aoTrocarMes(anterior) : null} rotulo="Mês anterior">
           <ChevronLeft className="size-5" aria-hidden />
         </NavMes>
         <p className="min-w-0 flex-1 truncate text-center text-sm font-semibold first-letter:uppercase" aria-live="polite">
           {titulo}
         </p>
-        <NavMes href={seguinte ? linkMes(seguinte) : null} rotulo="Próximo mês">
+        <NavMes aoClicar={seguinte ? () => aoTrocarMes(seguinte) : null} rotulo="Próximo mês">
           <ChevronRight className="size-5" aria-hidden />
         </NavMes>
       </div>
 
-      <div className="grid grid-cols-7 gap-1 text-center" role="grid" aria-label={`Dias de ${titulo}`}>
+      <div
+        className="grid grid-cols-7 gap-1 text-center"
+        role="grid"
+        aria-label={`Dias de ${titulo}`}
+        aria-busy={carregando || undefined}
+      >
         {INICIAIS.map((l, i) => (
           <span key={i} className="pb-1 text-[11px] font-medium text-zinc-500" aria-hidden>
             {l}
@@ -89,22 +97,35 @@ export function CalendarioAgendamento({
             )
           }
 
+          if (carregando) {
+            return (
+              <span
+                key={d}
+                aria-hidden
+                className="flex aspect-square animate-pulse items-center justify-center rounded-lg bg-zinc-800 text-xs tabular-nums text-zinc-500"
+              >
+                {numero}
+              </span>
+            )
+          }
+
           if (status === 'disponivel') {
             return (
-              <Link
+              <button
                 key={d}
-                href={linkDia(d)}
-                scroll={false}
+                type="button"
+                onClick={() => aoEscolherDia(d)}
+                aria-pressed={ativo}
                 aria-label={`${rotuloDia} — com horários livres`}
                 aria-current={ativo ? 'date' : undefined}
-                className={`flex aspect-square items-center justify-center rounded-lg text-sm font-semibold tabular-nums transition active:scale-95 ${
+                className={`flex aspect-square cursor-pointer items-center justify-center rounded-lg text-sm font-semibold tabular-nums transition active:scale-95 ${
                   ativo
                     ? 'bg-amber-500 text-zinc-950 ring-2 ring-amber-400 ring-offset-2 ring-offset-zinc-900'
                     : 'bg-zinc-200 text-zinc-950 hover:bg-white'
                 } ${sublinhado}`}
               >
                 {numero}
-              </Link>
+              </button>
             )
           }
 
@@ -147,9 +168,9 @@ export function CalendarioAgendamento({
   )
 }
 
-function NavMes({ href, rotulo, children }: { href: string | null; rotulo: string; children: ReactNode }) {
+function NavMes({ aoClicar, rotulo, children }: { aoClicar: (() => void) | null; rotulo: string; children: ReactNode }) {
   const classe = 'flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800'
-  if (!href) {
+  if (!aoClicar) {
     return (
       <span aria-disabled aria-label={rotulo} className={`${classe} text-zinc-700`}>
         {children}
@@ -157,8 +178,8 @@ function NavMes({ href, rotulo, children }: { href: string | null; rotulo: strin
     )
   }
   return (
-    <Link href={href} scroll={false} aria-label={rotulo} className={`${classe} text-zinc-300 hover:border-zinc-700`}>
+    <button type="button" onClick={aoClicar} aria-label={rotulo} className={`${classe} cursor-pointer text-zinc-300 hover:border-zinc-700 active:scale-95`}>
       {children}
-    </Link>
+    </button>
   )
 }

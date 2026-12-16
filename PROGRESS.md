@@ -231,6 +231,36 @@ Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) o
   (fixa ao rolar) **ao lado** dos horários
 - ✅ Sem mudança no banco. Validação: `typecheck`, `lint`, `next build`
 
+## Ajustes após os primeiros testes no celular (✅ concluído em 16/12/2026)
+- ✅ **`< Início` em todas as telas internas da equipe** (`VoltarEquipe` em `components/ui/voltar.tsx`): agenda, clientes, pacotes,
+  serviços, financeiro e subpáginas. Quando já havia voltar contextual, ele fica ao lado: `< Início · < Clientes`, `< Início · < Agenda`
+- ✅ **Sessão persistente no PWA**:
+  - `lib/supabase/cookies.ts`: cookies de sessão com `maxAge` de **1 ano**, `path: '/'`, `SameSite=Lax`, `Secure` em produção, aplicados
+    no browser, no servidor e no proxy. O `@supabase/ssr` ignora o `maxAge` de `cookieOptions` (grava 400 dias), então o `setAll`
+    força 1 ano em toda gravação — remoções (`maxAge: 0`, logout) passam intactas. `httpOnly` continua `false` (o browser chama RPCs)
+  - Manifest já tinha `start_url: '/'`; `/` manda para `/app` ou `/admin` pelo role, e sem sessão para `/login`
+  - O proxy renova o token a cada navegação com `auth.getClaims()` (chama `getSession()`, que renova o access token vencido com o
+    refresh token e regrava os cookies). Mantido em vez de `getUser()`: mesma renovação, sem 1 ida extra ao Auth por página
+  - `/login` com sessão ativa redireciona **no servidor** para `/app` ou `/admin` (ou para o `next` se for da área do usuário),
+    além do redirecionamento que o proxy já fazia
+  - ⚠️ Fora do código: o Supabase Auth não pode ter **Time-box** nem **Inactivity timeout** de sessão (Authentication → Sessions);
+    no iPhone o app instalado tem cookies separados do Safari, então é preciso logar **uma vez dentro do app** depois de instalar
+- ✅ **Fluidez do agendamento** (`/app/agendar` e `/admin/agenda/novo`), passo 3 "Quando?" agora no navegador
+  (`components/agenda/escolha-horario.tsx`):
+  - Tocar num dia **não recarrega a página**: o dia acende na hora e os horários vêm do cache ou mostram um esqueleto
+  - Cache em memória por `serviço + barbeiro + dia/mês` (60 s; a confirmação continua conferindo no servidor). Ao abrir o passo, os
+    horários do **mês inteiro** são buscados numa só chamada (`horarios_disponiveis` de 1º ao último dia) e o resumo do **mês seguinte**
+    é pré-carregado: alternar entre dias e meses já vistos é instantâneo. Confirmar um agendamento limpa o cache
+  - URL acompanha por `history.replaceState` (`?mes&data`): recarregar ou voltar cai no mesmo dia
+  - Horário tocado vira botão âmbar com spinner e os demais travam (sem toque duplo) até o passo seguinte abrir;
+    serviço/barbeiro/desempate mostram spinner no lugar da seta (`useLinkStatus`, `components/agenda/indicador-link.tsx`)
+  - Erro de rede: aviso com **Tentar de novo** (erro logado com `code`/`message`)
+- ✅ **`/admin/agenda` com `useTransition`** (`components/agenda/transicao.tsx`): mini-calendário, setas, "Hoje", filtros de barbeiro,
+  Dia/Semana/Mês e o seletor de data navegam numa transição — o item tocado acende **na hora** (destaque otimista), o planner
+  esmaece com o selo "Carregando..." e a tela atual continua visível até a próxima chegar (sem cair no fallback do Suspense)
+- ✅ Sem mudança no banco. Validação: `typecheck`, `lint`, `next build`; smoke test do build (`/` e áreas logadas → `/login`, manifest com `start_url: '/'`)
+- ⏳ Testar no celular: sessão após fechar/reabrir o app, troca de dias no agendamento e no planner
+
 ## Decisões em aberto ❓
 - ❓ Avulso entra no caixa pela **data do atendimento** (concluir no dia seguinte não muda o dia da entrada). Ok, ou usar a data da conclusão?
 - ❓ Avulso concluído **sem forma de pagamento** (só por chamada direta à RPC; o app exige) aparece como "Não informada" no caixa.

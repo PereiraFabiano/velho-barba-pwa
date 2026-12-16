@@ -1,8 +1,8 @@
-import Link from 'next/link'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { formatarDiaMes, formatarDiaSemana, formatarMesAno } from '@/lib/format'
 import { gradeDoMes } from '@/lib/planner'
 import type { DiaResumoAgenda } from '@/types/database'
+import { LinkTransicao } from '@/components/agenda/transicao'
 
 const INICIAIS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S']
 
@@ -50,28 +50,28 @@ export function MiniCalendario({
         <p className="min-w-0 flex-1 truncate pl-1 text-sm font-semibold first-letter:uppercase">
           {formatarMesAno(`${mes}-01`)}
         </p>
-        <Link
+        <LinkTransicao
           href={linkDia(hoje)}
           className="rounded-lg border border-zinc-800 px-2 py-1 text-xs text-zinc-300 hover:border-zinc-700"
         >
           Hoje
-        </Link>
-        <Link
+        </LinkTransicao>
+        <LinkTransicao
           href={linkMes(mesAnterior)}
           scroll={false}
           aria-label="Mês anterior"
           className="flex size-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800"
         >
           <ChevronLeft className="size-4" aria-hidden />
-        </Link>
-        <Link
+        </LinkTransicao>
+        <LinkTransicao
           href={linkMes(mesSeguinte)}
           scroll={false}
           aria-label="Próximo mês"
           className="flex size-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800"
         >
           <ChevronRight className="size-4" aria-hidden />
-        </Link>
+        </LinkTransicao>
       </div>
 
       <div className="grid grid-cols-7 gap-1 text-center" role="grid" aria-label={`Dias de ${formatarMesAno(`${mes}-01`)}`}>
@@ -100,18 +100,18 @@ export function MiniCalendario({
             info.agendamentos === 1 ? 'agendamento' : 'agendamentos'
           }`
           return (
-            <Link
+            <LinkTransicao
               key={d}
               href={linkDia(d)}
               title={titulo}
               aria-label={titulo}
-              aria-current={ativo ? 'date' : undefined}
-              className={`relative flex aspect-square items-center justify-center rounded-lg text-xs tabular-nums transition ${COR[info.status]} ${
-                ativo ? 'ring-2 ring-amber-400 ring-offset-2 ring-offset-zinc-950' : ''
-              } ${ehHoje ? 'font-bold underline decoration-2 underline-offset-2' : ''} ${d < hoje ? 'opacity-55' : ''}`}
+              aria-current="date"
+              ativo={ativo}
+              classeAtivo="ring-2 ring-amber-400 ring-offset-2 ring-offset-zinc-950"
+              className={`relative flex aspect-square items-center justify-center rounded-lg text-xs tabular-nums transition ${COR[info.status]} ${ehHoje ? 'font-bold underline decoration-2 underline-offset-2' : ''} ${d < hoje ? 'opacity-55' : ''}`}
             >
               {Number(d.slice(8))}
-            </Link>
+            </LinkTransicao>
           )
         })}
       </div>

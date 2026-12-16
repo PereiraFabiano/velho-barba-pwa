@@ -8,7 +8,7 @@ import { exigir } from '@/lib/dados'
 import { formatarMoeda } from '@/lib/format'
 import { Carregando } from '@/components/ui/carregando'
 import { Aviso } from '@/components/ui/form'
-import { Voltar } from '@/components/ui/voltar'
+import { VoltarEquipe } from '@/components/ui/voltar'
 import { AlternarServico } from '@/components/admin/alternar-servico'
 
 export const metadata: Metadata = { title: 'Serviços' }
@@ -24,7 +24,7 @@ const AVISOS: Record<string, string> = {
 export default function ServicosPage(props: PageProps<'/admin/servicos'>) {
   return (
     <div className="space-y-5">
-      <Voltar href="/admin/pacotes">Pacotes</Voltar>
+      <VoltarEquipe href="/admin/pacotes">Pacotes</VoltarEquipe>
       <Suspense fallback={<Carregando />}>
         <ListaServicos searchParams={props.searchParams} />
       </Suspense>

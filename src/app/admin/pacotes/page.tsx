@@ -5,6 +5,7 @@ import { CalendarClock, Infinity as InfinityIcon, Pencil, Plus, Scissors } from 
 import { createClient } from '@/lib/supabase/server'
 import { modelosDePacote } from '@/lib/dados'
 import { formatarDias, formatarMoeda } from '@/lib/format'
+import { VoltarEquipe } from '@/components/ui/voltar'
 import { Carregando } from '@/components/ui/carregando'
 import { Aviso } from '@/components/ui/form'
 import { AlternarModelo } from '@/components/admin/alternar-modelo'
@@ -14,6 +15,7 @@ export const metadata: Metadata = { title: 'Modelos de pacote' }
 export default function PacotesPage(props: PageProps<'/admin/pacotes'>) {
   return (
     <div className="space-y-5">
+      <VoltarEquipe />
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold">Modelos de pacote</h1>

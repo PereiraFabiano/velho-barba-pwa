@@ -2,6 +2,7 @@ import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import type { Database } from '@/types/database'
 import { getSupabaseEnv } from './env'
+import { OPCOES_COOKIE_SESSAO, opcoesPersistentes } from './cookies'
 
 const ROTAS_PROTEGIDAS = ['/app', '/admin']
 const ROTAS_DE_AUTH = ['/login', '/cadastro']
@@ -19,6 +20,7 @@ export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request })
 
   const supabase = createServerClient<Database>(url, key, {
+    cookieOptions: OPCOES_COOKIE_SESSAO,
     cookies: {
       getAll() {
         return request.cookies.getAll()
@@ -26,7 +28,7 @@ export async function updateSession(request: NextRequest) {
       setAll(cookiesToSet, headers) {
         cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
         response = NextResponse.next({ request })
-        cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options))
+        cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, opcoesPersistentes(options)))
         Object.entries(headers ?? {}).forEach(([nome, valor]) => response.headers.set(nome, valor))
       },
     },

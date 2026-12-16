@@ -13,7 +13,7 @@ import { exigir, historicoDoCliente, pacotesDoCliente, type PacoteCliente } from
 import { formatarData, formatarFormaPagamento, formatarMoeda, formatarTelefone, primeiroNome } from '@/lib/format'
 import { Carregando } from '@/components/ui/carregando'
 import { Aviso } from '@/components/ui/form'
-import { Voltar } from '@/components/ui/voltar'
+import { VoltarEquipe } from '@/components/ui/voltar'
 import { BarraCreditos, DataPagamento, Validade, disponivel } from '@/components/ui/creditos'
 import { ListaHistorico } from '@/components/ui/historico'
 import { BaixaRapida } from '@/components/admin/baixa-rapida'
@@ -35,7 +35,7 @@ const AVISOS: Record<string, { tipo: 'sucesso' | 'erro'; texto: string }> = {
 export default function ClientePage(props: PageProps<'/admin/clientes/[id]'>) {
   return (
     <div className="space-y-5">
-      <Voltar href="/admin/clientes">Clientes</Voltar>
+      <VoltarEquipe href="/admin/clientes">Clientes</VoltarEquipe>
       <Suspense fallback={<Carregando />}>
         <Perfil {...props} />
       </Suspense>

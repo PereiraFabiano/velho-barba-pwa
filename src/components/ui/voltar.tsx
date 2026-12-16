@@ -10,3 +10,23 @@ export function Voltar({ href, children }: { href: string; children: ReactNode }
     </Link>
   )
 }
+
+/**
+ * Topo das telas internas da equipe: sempre `< Início` (painel /admin) e, quando houver,
+ * o voltar contextual ao lado (ex.: `< Início · < Clientes`).
+ */
+export function VoltarEquipe({ href, children }: { href?: string; children?: ReactNode }) {
+  return (
+    <nav aria-label="Voltar" className="flex flex-wrap items-center gap-x-2">
+      <Voltar href="/admin">Início</Voltar>
+      {href && (
+        <>
+          <span className="text-zinc-700" aria-hidden>
+            ·
+          </span>
+          <Voltar href={href}>{children}</Voltar>
+        </>
+      )}
+    </nav>
+  )
+}

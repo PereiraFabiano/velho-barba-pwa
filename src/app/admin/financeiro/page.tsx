@@ -21,6 +21,7 @@ import {
 } from '@/lib/format'
 import { corDoBarbeiro, deslocar, gradeDoMes, inicioDaSemana, type CorBarbeiro } from '@/lib/planner'
 import type { EntradaCaixa, FormaPagamento } from '@/types/database'
+import { VoltarEquipe } from '@/components/ui/voltar'
 import { Carregando } from '@/components/ui/carregando'
 import { SeletorData } from '@/components/agenda/seletor-data'
 
@@ -34,6 +35,7 @@ const ROTULO_PERIODO: Record<Periodo, string> = { dia: 'Dia', semana: 'Semana', 
 export default function FinanceiroPage({ searchParams }: PageProps<'/admin/financeiro'>) {
   return (
     <div className="space-y-5">
+      <VoltarEquipe />
       <h1 className="text-lg font-semibold">Financeiro</h1>
       <Suspense fallback={<Carregando />}>
         <Financeiro searchParams={searchParams} />

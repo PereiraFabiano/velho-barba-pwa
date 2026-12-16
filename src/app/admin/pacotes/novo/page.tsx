@@ -3,7 +3,7 @@ import { Suspense } from 'react'
 import { createClient } from '@/lib/supabase/server'
 import { servicosAtivos } from '@/lib/dados'
 import { Carregando } from '@/components/ui/carregando'
-import { Voltar } from '@/components/ui/voltar'
+import { VoltarEquipe } from '@/components/ui/voltar'
 import { ModeloForm } from '../modelo-form'
 
 export const metadata: Metadata = { title: 'Novo modelo de pacote' }
@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: 'Novo modelo de pacote' }
 export default function NovoModeloPage() {
   return (
     <div className="space-y-5">
-      <Voltar href="/admin/pacotes">Modelos</Voltar>
+      <VoltarEquipe href="/admin/pacotes">Modelos</VoltarEquipe>
       <h1 className="text-lg font-semibold">Novo modelo de pacote</h1>
       <Suspense fallback={<Carregando />}>
         <Formulario />

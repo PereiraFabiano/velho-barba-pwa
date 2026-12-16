@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/server'
 import { requireRole } from '@/lib/auth'
 import { exigir } from '@/lib/dados'
 import { Carregando } from '@/components/ui/carregando'
-import { Voltar } from '@/components/ui/voltar'
+import { VoltarEquipe } from '@/components/ui/voltar'
 import { RemoverServico } from '@/components/admin/remover-servico'
 import { ServicoForm } from '../servico-form'
 
@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: 'Editar serviço' }
 export default function EditarServicoPage({ params }: PageProps<'/admin/servicos/[id]'>) {
   return (
     <div className="space-y-5">
-      <Voltar href="/admin/servicos">Serviços</Voltar>
+      <VoltarEquipe href="/admin/servicos">Serviços</VoltarEquipe>
       <h1 className="text-lg font-semibold">Editar serviço</h1>
       <Suspense fallback={<Carregando />}>
         <Formulario params={params} />

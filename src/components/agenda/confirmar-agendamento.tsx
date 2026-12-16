@@ -6,6 +6,7 @@ import type { FormState } from '@/lib/validation/auth'
 import { Aviso, BotaoEnviar } from '@/components/ui/form'
 import { classeInput } from '@/components/admin/controles'
 import { centavosParaReais, formatarMoeda } from '@/lib/format'
+import { limparCacheHorarios } from '@/components/agenda/escolha-horario'
 
 export type OpcaoPagamento = { modo: 'pacote' | 'avulso'; titulo: string; descricao: string }
 
@@ -33,7 +34,7 @@ export function ConfirmarAgendamento({
   const [modo, setModo] = useState(opcoes[0]?.modo ?? 'avulso')
 
   return (
-    <form action={acao} className="space-y-4">
+    <form action={acao} onSubmit={limparCacheHorarios} className="space-y-4">
       <input type="hidden" name="service_id" value={serviceId} />
       <input type="hidden" name="inicio" value={inicio} />
       <input type="hidden" name="barber_id" value={barberId ?? ''} />

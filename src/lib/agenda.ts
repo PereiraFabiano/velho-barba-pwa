@@ -41,3 +41,22 @@ export function dataDaUrl(valor: unknown, padrao: string = hojeSP()) {
 export function podeFinalizar(inicioISO: string, hoje: string = hojeSP()) {
   return dataSP(inicioISO) <= hoje
 }
+
+/** Um horário livre e os barbeiros livres nele (agrupa as linhas de `horarios_disponiveis`). */
+export type SlotLivre = { inicio: string; fim: string; barbeiros: string[] }
+
+/** Agrupa as linhas de `horarios_disponiveis` por (dia, horário), em ordem de horário. */
+export function agruparHorarios(linhas: { data: string; inicio: string; fim: string; barber_id: string }[]) {
+  const porDia = new Map<string, Map<number, SlotLivre>>()
+  for (const h of linhas) {
+    const doDia = porDia.get(h.data) ?? new Map<number, SlotLivre>()
+    const chave = new Date(h.inicio).getTime()
+    const slot = doDia.get(chave) ?? { inicio: h.inicio, fim: h.fim, barbeiros: [] }
+    slot.barbeiros.push(h.barber_id)
+    doDia.set(chave, slot)
+    porDia.set(h.data, doDia)
+  }
+  const resultado = new Map<string, SlotLivre[]>()
+  for (const [dia, slots] of porDia) resultado.set(dia, [...slots.entries()].sort((a, b) => a[0] - b[0]).map(([, s]) => s))
+  return resultado
+}

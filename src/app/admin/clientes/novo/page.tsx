@@ -3,7 +3,7 @@ import { Suspense } from 'react'
 import { createClient } from '@/lib/supabase/server'
 import { modelosDePacote, servicosAtivos } from '@/lib/dados'
 import { Carregando } from '@/components/ui/carregando'
-import { Voltar } from '@/components/ui/voltar'
+import { VoltarEquipe } from '@/components/ui/voltar'
 import { PreCadastroForm } from './pre-cadastro-form'
 
 export const metadata: Metadata = { title: 'Novo cliente' }
@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: 'Novo cliente' }
 export default function NovoClientePage() {
   return (
     <div className="space-y-5">
-      <Voltar href="/admin/clientes">Clientes</Voltar>
+      <VoltarEquipe href="/admin/clientes">Clientes</VoltarEquipe>
       <div>
         <h1 className="text-lg font-semibold">Novo cliente</h1>
         <p className="text-sm text-zinc-500">

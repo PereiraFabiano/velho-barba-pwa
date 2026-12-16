@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { exigir, modelosDePacote, servicosAtivos } from '@/lib/dados'
 import { Carregando } from '@/components/ui/carregando'
-import { Voltar } from '@/components/ui/voltar'
+import { VoltarEquipe } from '@/components/ui/voltar'
 import { VendaForm } from './venda-form'
 
 export const metadata: Metadata = { title: 'Ativar pacote' }
@@ -43,7 +43,7 @@ async function Conteudo({ params }: Pick<PageProps<'/admin/clientes/[id]/pacote'
 
   return (
     <div className="space-y-5">
-      <Voltar href={`/admin/clientes/${cliente.id}`}>{cliente.nome_completo}</Voltar>
+      <VoltarEquipe href={`/admin/clientes/${cliente.id}`}>{cliente.nome_completo}</VoltarEquipe>
       <div>
         <h1 className="text-lg font-semibold">Ativar / renovar pacote</h1>
         <p className="text-sm text-zinc-500">
