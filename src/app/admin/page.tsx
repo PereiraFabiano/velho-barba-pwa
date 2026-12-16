@@ -10,6 +10,7 @@ import {
   Clock,
   Package,
   RefreshCw,
+  Scissors,
   Search,
   UserPlus,
   Wallet,
@@ -61,6 +62,16 @@ export default function AdminHome() {
         >
           <UserPlus className="size-5 text-amber-400" aria-hidden />
           Cadastrar cliente da caderneta
+        </Link>
+        <Link
+          href="/admin/servicos"
+          className="flex items-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/60 px-5 py-4 font-semibold transition hover:border-zinc-700 active:scale-[0.99] sm:col-span-2"
+        >
+          <Scissors className="size-5 text-amber-400" aria-hidden />
+          <span className="min-w-0 flex-1">
+            Serviços e preços
+            <span className="block text-xs font-normal text-zinc-500">Cadastrar, editar valor e duração, desativar</span>
+          </span>
         </Link>
       </div>
 
@@ -412,7 +423,9 @@ async function Faturamento({ inicio, fim }: { inicio: string; fim: string }) {
           </p>
           <p className="mt-1 text-2xl font-semibold tabular-nums">{formatarMoeda(total)}</p>
         </div>
-        <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-400">Só administrador</span>
+        <Link href="/admin/financeiro" className="rounded-full bg-zinc-800 px-2.5 py-1 text-xs text-amber-400 hover:bg-zinc-700">
+          Ver caixa
+        </Link>
       </div>
 
       <dl className="grid grid-cols-2 gap-3">
@@ -440,7 +453,7 @@ async function Faturamento({ inicio, fim }: { inicio: string; fim: string }) {
       )}
       <p className="text-[11px] text-zinc-600">
         Pacotes pela data de pagamento (inclui renovações e cadernetas migradas com pagamento no mês); avulsos pelos
-        atendimentos concluídos, com o preço do dia do agendamento.
+        atendimentos concluídos, pelo valor efetivamente cobrado.
       </p>
     </div>
   )

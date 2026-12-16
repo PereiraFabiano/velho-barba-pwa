@@ -21,7 +21,7 @@ async function AreaEquipe({ children }: { children: ReactNode }) {
     <>
       <Cabecalho nome={profile.nome_completo} subtitulo={profile.role === 'admin' ? 'Administrador' : 'Barbeiro'} />
       <ConteudoEquipe>{children}</ConteudoEquipe>
-      <NavEquipe />
+      <NavEquipe admin={profile.role === 'admin'} />
     </>
   )
 }

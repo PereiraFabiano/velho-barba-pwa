@@ -1,20 +1,7 @@
 import { z } from 'zod'
-import { hojeSP, reaisParaCentavos } from '@/lib/format'
+import { hojeSP } from '@/lib/format'
 import { telefoneSchema } from '@/lib/validation/auth'
-import { dataISO, id, json, opcional, simNao } from '@/lib/validation/comum'
-
-const dinheiro = z
-  .string()
-  .trim()
-  .min(1, 'Informe o valor.')
-  .transform((v, ctx) => {
-    const centavos = reaisParaCentavos(v)
-    if (centavos === null || centavos > 10_000_000) {
-      ctx.addIssue({ code: 'custom', message: 'Valor inválido.' })
-      return z.NEVER
-    }
-    return centavos
-  })
+import { dataISO, dinheiro, formaPagamento, id, json, opcional, simNao } from '@/lib/validation/comum'
 
 const item = z.object({
   service_id: id,
@@ -59,7 +46,7 @@ const camposVenda = {
   nome_pacote: opcional(z.string().trim().max(120, 'Nome muito longo.')),
   itens: opcional(itens),
   valor: dinheiro,
-  forma_pagamento: z.enum(['pix', 'dinheiro', 'cartao_credito', 'cartao_debito'], 'Escolha a forma de pagamento.'),
+  forma_pagamento: formaPagamento,
   data_pagamento: dataISO.refine((d) => d <= hojeSP(), 'A data do pagamento não pode ser no futuro.'),
   com_prazo: simNao,
   data_vencimento: opcional(dataISO),

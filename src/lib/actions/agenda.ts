@@ -11,6 +11,7 @@ import { errosDoZod, type FormState } from '@/lib/validation/auth'
 import {
   agendamentoIdSchema,
   agendarSchema,
+  concluirAvulsoSchema,
   bloqueioSchema,
   desbloquearDiaSchema,
   expedienteSchema,
@@ -48,6 +49,8 @@ export async function agendarAction(_prev: FormState, formData: FormData): Promi
     p_modo: d.modo,
     p_client_id: equipe ? (d.client_id ?? null) : null,
     p_observacao: equipe ? (d.observacao ?? null) : null,
+    // Valor combinado (desconto) só vale para avulso marcado pela equipe; o banco recusa do cliente
+    p_valor_centavos: equipe && d.modo === 'avulso' ? (d.valor ?? null) : null,
   })
   if (error) return { mensagem: mensagemRpc(error, 'agendar_horario') }
 
@@ -80,6 +83,28 @@ export async function finalizarAgendamentoAction(input: {
     p_status: parsed.data.status,
   })
   if (error) return { ok: false, mensagem: mensagemRpc(error, 'finalizar_agendamento') }
+
+  refresh()
+  return { ok: true }
+}
+
+/** Conclui um AVULSO com o valor efetivamente cobrado (desconto na hora) e a forma de pagamento. */
+export async function concluirAvulsoAction(input: {
+  id: string
+  valor: string
+  forma_pagamento: string
+}): Promise<ResultadoAcao> {
+  const parsed = concluirAvulsoSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, mensagem: parsed.error.issues[0]?.message ?? 'Dados inválidos.' }
+
+  const supabase = await createClient()
+  const { error } = await supabase.rpc('finalizar_agendamento', {
+    p_appointment_id: parsed.data.id,
+    p_status: 'concluido',
+    p_valor_cobrado_centavos: parsed.data.valor,
+    p_forma_pagamento: parsed.data.forma_pagamento,
+  })
+  if (error) return { ok: false, mensagem: mensagemRpc(error, 'concluir_avulso') }
 
   refresh()
   return { ok: true }

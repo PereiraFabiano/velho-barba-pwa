@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { dataISO, id, json, opcional, simNao } from '@/lib/validation/comum'
+import { dataISO, dinheiro, formaPagamento, id, json, opcional, simNao } from '@/lib/validation/comum'
 
 const hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Horário inválido.')
 
@@ -13,11 +13,16 @@ export const agendarSchema = z.object({
   /** só a equipe envia (agendamento manual) */
   client_id: opcional(id),
   observacao: opcional(z.string().trim().max(300, 'Observação muito longa.')),
+  /** só a equipe, avulso: valor combinado (vazio = preço de tabela) */
+  valor: opcional(dinheiro),
 })
 
 export const agendamentoIdSchema = z.object({ id })
 
 export const finalizarSchema = z.object({ id, status: z.enum(['concluido', 'nao_compareceu']) })
+
+/** Conclusão de avulso: valor efetivamente cobrado (desconto na hora) + forma de pagamento. */
+export const concluirAvulsoSchema = z.object({ id, valor: dinheiro, forma_pagamento: formaPagamento })
 
 // --- Expediente ----------------------------------------------------------------
 const diaExpediente = z

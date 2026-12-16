@@ -1,16 +1,22 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, Info, Package, Scissors, Shuffle, UserRound, Users } from 'lucide-react'
+import { CalendarDays, ChevronRight, Clock, Info, Package, Scissors, Shuffle, UserRound, Users } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
-import { horariosLivres, listarBarbeiros, pacotesDoCliente, servicosAtivos, type PacoteCliente } from '@/lib/dados'
-import { DIAS_POR_JANELA, DIAS_VISIVEIS_AGENDA, dataDaUrl } from '@/lib/agenda'
+import {
+  horariosLivres,
+  listarBarbeiros,
+  pacotesDoCliente,
+  resumoMesCliente,
+  servicosAtivos,
+  type PacoteCliente,
+} from '@/lib/dados'
+import { DIAS_VISIVEIS_AGENDA, dataDaUrl } from '@/lib/agenda'
 import {
   dataSP,
   formatarData,
   formatarDataAmigavel,
-  formatarDiaMes,
-  formatarDiaSemana,
   formatarHora,
+  formatarMesAno,
   formatarMoeda,
   hojeSP,
   primeiroNome,
@@ -19,7 +25,7 @@ import {
 import { disponivel } from '@/components/ui/creditos'
 import { Aviso } from '@/components/ui/form'
 import { ConfirmarAgendamento, type OpcaoPagamento } from '@/components/agenda/confirmar-agendamento'
-import { SeletorData } from '@/components/agenda/seletor-data'
+import { CalendarioAgendamento, somarMes } from '@/components/agenda/calendario-agendamento'
 
 export type ParamsAssistente = {
   servico?: string
@@ -30,13 +36,13 @@ export type ParamsAssistente = {
   inicio?: string
   /** desempate quando os dois estão livres: id do barbeiro ou 'qualquer' */
   com?: string
-  /** primeiro dia da janela de datas mostrada (AAAA-MM-DD) */
-  de?: string
+  /** mês mostrado no calendário (AAAA-MM) */
+  mes?: string
   /** horário pré-escolhido (HH:mm) no dia `data` — vem do clique num espaço livre da agenda */
   hora?: string
 }
 
-const CHAVES: (keyof ParamsAssistente)[] = ['servico', 'barbeiro', 'data', 'inicio', 'com', 'de', 'hora']
+const CHAVES: (keyof ParamsAssistente)[] = ['servico', 'barbeiro', 'data', 'inicio', 'com', 'mes', 'hora']
 
 /** Lê os parâmetros do assistente de searchParams (só strings curtas). */
 export function lerParamsAssistente(sp: Record<string, string | string[] | undefined>): ParamsAssistente {
@@ -47,6 +53,9 @@ export function lerParamsAssistente(sp: Record<string, string | string[] | undef
   }
   return p
 }
+
+/** Um horário livre e os barbeiros livres nele. */
+type Slot = { inicio: string; fim: string; barbeiros: string[] }
 
 type CreditoServico = { pacote: PacoteCliente; livres: number }
 
@@ -218,41 +227,32 @@ export async function AssistenteAgendamento({
   )
 
   // --- 3. Data e horário --------------------------------------------------------------
-  // O ano todo fica disponível, consultado em janelas de DIAS_POR_JANELA dias (a API devolve no máx. 1000 linhas).
-  const ultimoDia = somarDias(hoje, DIAS_VISIVEIS_AGENDA - 1)
-  const pedido = dataDaUrl(params.de ?? params.data, hoje)
-  const de = pedido < hoje ? hoje : pedido > ultimoDia ? ultimoDia : pedido
-  const ate = somarDias(de, DIAS_POR_JANELA - 1) < ultimoDia ? somarDias(de, DIAS_POR_JANELA - 1) : ultimoDia
-  const janelaAnterior = de > hoje ? somarDias(de, -DIAS_POR_JANELA) : null
-  const proximaJanela = ate < ultimoDia ? somarDias(ate, 1) : null
-  const livres = await horariosLivres(supabase, {
-    serviceId: servico.id,
-    de: hoje,
-    ate,
-    barberId: qualquer ? null : params.barbeiro,
-  })
-
-  // dia -> horário -> barbeiros livres
-  const porDia = new Map<string, Map<number, { inicio: string; fim: string; barbeiros: string[] }>>()
-  for (const h of livres) {
-    const dia = porDia.get(h.data) ?? new Map()
-    const chave = new Date(h.inicio).getTime()
-    const slot = dia.get(chave) ?? { inicio: h.inicio, fim: h.fim, barbeiros: [] }
-    slot.barbeiros.push(h.barber_id)
-    dia.set(chave, slot)
-    porDia.set(h.data, dia)
+  // Calendário do mês (status de cada dia pela RPC resumo_mes_cliente, para este serviço e barbeiro)
+  // + horários livres do dia escolhido. Mês e dia ficam na URL (?mes=AAAA-MM&data=AAAA-MM-DD).
+  const barberId = qualquer ? null : params.barbeiro!
+  const ultimoDia = somarDias(hoje, DIAS_VISIVEIS_AGENDA)
+  const horariosDoDia = async (dia: string) => {
+    const livres = await horariosLivres(supabase, { serviceId: servico.id, de: dia, ate: dia, barberId })
+    // horário -> barbeiros livres
+    const slots = new Map<number, Slot>()
+    for (const h of livres) {
+      const chave = new Date(h.inicio).getTime()
+      const slot = slots.get(chave) ?? { inicio: h.inicio, fim: h.fim, barbeiros: [] }
+      slot.barbeiros.push(h.barber_id)
+      slots.set(chave, slot)
+    }
+    return slots
   }
-  const dias = [...porDia.keys()].sort()
-  const diaSel = params.data && porDia.has(params.data) ? params.data : dias[0]
-  // Horário pré-escolhido na agenda da equipe (data + hora): vale se estiver livre para este serviço
-  const horaPedida =
-    !params.inicio && params.hora && params.data
-      ? [...(porDia.get(params.data)?.values() ?? [])].find((s) => formatarHora(s.inicio) === params.hora)
-      : undefined
-  const escolhido =
-    params.inicio && !Number.isNaN(new Date(params.inicio).getTime())
-      ? porDia.get(dataSP(params.inicio))?.get(new Date(params.inicio).getTime())
-      : horaPedida
+
+  const dataPedida = params.data ? dataDaUrl(params.data, '') : ''
+  const inicioPedido = params.inicio && !Number.isNaN(new Date(params.inicio).getTime()) ? params.inicio : null
+  // Horário já escolhido, ou pré-escolhido na agenda da equipe (data + hora): vale se ainda estiver livre
+  let escolhido: Slot | undefined
+  if (inicioPedido) {
+    escolhido = (await horariosDoDia(dataSP(inicioPedido))).get(new Date(inicioPedido).getTime())
+  } else if (params.hora && dataPedida) {
+    escolhido = [...(await horariosDoDia(dataPedida)).values()].find((s) => formatarHora(s.inicio) === params.hora)
+  }
 
   const avisoLimite = limitePacote ? (
     <p className="flex items-start gap-2 text-xs text-zinc-400">
@@ -264,138 +264,105 @@ export async function AssistenteAgendamento({
     </p>
   ) : null
 
-  const navegacaoDatas = (
-    <div className="flex items-center gap-2">
-      {janelaAnterior ? (
-        <Link
-          href={link({ de: janelaAnterior, data: undefined, inicio: undefined, com: undefined, hora: undefined })}
-          scroll={false}
-          aria-label="Datas anteriores"
-          className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
-        >
-          <ChevronLeft className="size-5" aria-hidden />
-        </Link>
-      ) : (
-        <span className="size-10 shrink-0" aria-hidden />
-      )}
-      <p className="min-w-0 flex-1 text-center text-sm text-zinc-400">
-        {formatarDiaMes(de)} a {formatarDiaMes(ate)}
-      </p>
-      {proximaJanela ? (
-        <Link
-          href={link({ de: proximaJanela, data: undefined, inicio: undefined, com: undefined, hora: undefined })}
-          scroll={false}
-          aria-label="Próximas datas"
-          className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
-        >
-          <ChevronRight className="size-5" aria-hidden />
-        </Link>
-      ) : (
-        <span className="size-10 shrink-0" aria-hidden />
-      )}
-      <SeletorData
-        valor={diaSel ?? de}
-        base={base}
-        min={hoje}
-        max={ultimoDia}
-        rotulo="Ir para a data"
-        extras={{
-          ...fixos,
-          ...(params.servico ? { servico: params.servico } : {}),
-          ...(params.barbeiro ? { barbeiro: params.barbeiro } : {}),
-        }}
-      />
-    </div>
-  )
-
   if (!escolhido) {
-    const slotsDia = diaSel ? [...porDia.get(diaSel)!.values()] : []
+    const primeiroMes = hoje.slice(0, 7)
+    const ultimoMes = ultimoDia.slice(0, 7)
+    const mesPedido = params.mes && /^\d{4}-(0[1-9]|1[0-2])$/.test(params.mes) ? params.mes : dataPedida.slice(0, 7) || null
+    let mes = !mesPedido || mesPedido < primeiroMes ? primeiroMes : mesPedido > ultimoMes ? ultimoMes : mesPedido
+    let diasMes = await resumoMesCliente(supabase, { mes, serviceId: servico.id, barberId })
+    // Sem mês pedido: se o mês atual não tem vaga (ex.: fim do mês), avança até achar um com vaga
+    for (let i = 0; !mesPedido && i < 2 && mes < ultimoMes && !diasMes.some((d) => d.status === 'disponivel'); i++) {
+      mes = somarMes(mes, 1)
+      diasMes = await resumoMesCliente(supabase, { mes, serviceId: servico.id, barberId })
+    }
+    const disponiveis = diasMes.filter((d) => d.status === 'disponivel').map((d) => d.data)
+    // Dia pedido se tiver vaga; senão o primeiro dia disponível do mês
+    const diaSel = dataPedida && disponiveis.includes(dataPedida) ? dataPedida : (disponiveis[0] ?? null)
+    const slotsDia = diaSel ? [...(await horariosDoDia(diaSel)).values()] : []
+    const proximoMes = mes < ultimoMes ? somarMes(mes, 1) : null
+
     return (
       <div className="space-y-5">
         <Resumo>
           {resumoServico}
           {resumoBarbeiro}
         </Resumo>
-        {params.inicio && <Aviso>Esse horário acabou de ser ocupado. Escolha outro.</Aviso>}
-        {!params.inicio && params.hora && params.data && (
+        {inicioPedido && <Aviso>Esse horário acabou de ser ocupado. Escolha outro.</Aviso>}
+        {!inicioPedido && params.hora && dataPedida && (
           <Aviso>
-            {formatarDataAmigavel(params.data, hoje)} às {params.hora} não está livre para {servico.nome}
+            {formatarDataAmigavel(dataPedida, hoje)} às {params.hora} não está livre para {servico.nome}
             {qualquer ? '' : ` com ${primeiroNome(nomeBarbeiro(params.barbeiro!))}`}. Escolha outro horário.
           </Aviso>
         )}
         <Passo numero={3} titulo="Quando?">
-          {navegacaoDatas}
-          {!dias.length ? (
-            <Vazio>
-              Nenhum horário livre entre {formatarDiaMes(de)} e {formatarDiaMes(ate)}
-              {qualquer ? '' : ' com este barbeiro'}.
-              {proximaJanela && (
-                <>
-                  {' '}
-                  <Link href={link({ de: proximaJanela, data: undefined, hora: undefined })} className="text-amber-400 underline">
-                    Ver as próximas datas
-                  </Link>
-                </>
-              )}
-              {!qualquer && atendem.length > 1 && (
-                <>
-                  {' '}
-                  <Link href={link({ barbeiro: 'qualquer' })} className="text-amber-400 underline">
-                    Ver horários de qualquer barbeiro
-                  </Link>
-                </>
-              )}
-            </Vazio>
-          ) : (
-            <div className="space-y-4">
-              <ul className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" aria-label="Dias com horários livres">
-                {dias.map((d) => {
-                  const ativo = d === diaSel
-                  return (
-                    <li key={d} className="shrink-0">
-                      <Link
-                        href={link({ data: d, de, inicio: undefined, com: undefined, hora: undefined })}
-                        scroll={false}
-                        aria-current={ativo ? 'date' : undefined}
-                        className={`flex w-16 flex-col items-center rounded-xl border px-2 py-2 transition ${
-                          ativo
-                            ? 'border-amber-500 bg-amber-500 text-zinc-950'
-                            : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700'
-                        }`}
-                      >
-                        <span className="text-xs capitalize">{d === hoje ? 'hoje' : formatarDiaSemana(d)}</span>
-                        <span className="text-base font-semibold">{formatarDiaMes(d)}</span>
-                        <span className={`text-[10px] ${ativo ? 'text-zinc-900/70' : 'text-zinc-500'}`}>
-                          {porDia.get(d)!.size} livres
-                        </span>
-                      </Link>
-                    </li>
-                  )
-                })}
-              </ul>
-              {avisoLimite}
+          <div className="space-y-4">
+            <CalendarioAgendamento
+              mes={mes}
+              dias={diasMes}
+              selecionado={diaSel}
+              hoje={hoje}
+              ultimoDia={ultimoDia}
+              linkDia={(d) => link({ mes, data: d, inicio: undefined, com: undefined, hora: undefined })}
+              linkMes={(m) => link({ mes: m, data: undefined, inicio: undefined, com: undefined, hora: undefined })}
+            />
+            {avisoLimite}
+            {!diaSel ? (
+              <Vazio>
+                Nenhum horário livre em {formatarMesAno(`${mes}-01`)}
+                {qualquer ? '' : ' com este barbeiro'}.
+                {proximoMes && (
+                  <>
+                    {' '}
+                    <Link
+                      href={link({ mes: proximoMes, data: undefined, inicio: undefined, com: undefined, hora: undefined })}
+                      scroll={false}
+                      className="text-amber-400 underline"
+                    >
+                      Ver o próximo mês
+                    </Link>
+                  </>
+                )}
+                {!qualquer && atendem.length > 1 && (
+                  <>
+                    {' '}
+                    <Link
+                      href={link({ barbeiro: 'qualquer', inicio: undefined, com: undefined, hora: undefined })}
+                      className="text-amber-400 underline"
+                    >
+                      Ver horários de qualquer barbeiro
+                    </Link>
+                  </>
+                )}
+              </Vazio>
+            ) : (
               <div>
-                <p className="mb-2 text-sm text-zinc-400 first-letter:uppercase">{formatarDataAmigavel(diaSel!, hoje)}</p>
-                <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                  {slotsDia.map((s) => (
-                    <li key={s.inicio}>
-                      <Link
-                        href={link({ data: diaSel, de, inicio: s.inicio, com: undefined, hora: undefined })}
-                        className="flex flex-col items-center rounded-xl border border-zinc-800 bg-zinc-900 py-3 font-semibold tabular-nums transition hover:border-amber-500/60 active:scale-95"
-                      >
-                        {formatarHora(s.inicio)}
-                        {qualquer && (
-                          <span className="text-[10px] font-normal text-zinc-500">
-                            {s.barbeiros.length > 1 ? `${s.barbeiros.length} livres` : primeiroNome(nomeBarbeiro(s.barbeiros[0]))}
-                          </span>
-                        )}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
+                <p className="mb-2 text-sm text-zinc-400 first-letter:uppercase">{formatarDataAmigavel(diaSel, hoje)}</p>
+                {slotsDia.length ? (
+                  <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4" aria-label="Horários livres">
+                    {slotsDia.map((s) => (
+                      <li key={s.inicio}>
+                        <Link
+                          href={link({ mes, data: diaSel, inicio: s.inicio, com: undefined, hora: undefined })}
+                          className="flex flex-col items-center rounded-xl border border-zinc-800 bg-zinc-900 py-3 font-semibold tabular-nums transition hover:border-amber-500/60 active:scale-95"
+                        >
+                          {formatarHora(s.inicio)}
+                          {qualquer && (
+                            <span className="text-[10px] font-normal text-zinc-500">
+                              {s.barbeiros.length > 1
+                                ? `${s.barbeiros.length} livres`
+                                : primeiroNome(nomeBarbeiro(s.barbeiros[0]))}
+                            </span>
+                          )}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <Vazio>Os horários deste dia acabaram de ser ocupados. Escolha outro dia.</Vazio>
+                )}
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </Passo>
       </div>
     )
@@ -518,6 +485,7 @@ export async function AssistenteAgendamento({
             clientId={equipe ? clienteId : undefined}
             opcoes={opcoes}
             equipe={equipe}
+            precoAvulsoCentavos={servico.preco_avulso_centavos}
           />
         </div>
       </Passo>

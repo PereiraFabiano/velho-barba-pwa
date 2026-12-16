@@ -1,12 +1,12 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Suspense } from 'react'
-import { ChevronLeft, ChevronRight, Plus, Settings2 } from 'lucide-react'
+import { CalendarRange, ChevronLeft, ChevronRight, Plus, Settings2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { exigirPerfil } from '@/lib/auth'
 import { exigir, horariosLivres, listarBarbeiros, servicosAtivos } from '@/lib/dados'
 import { dataDaUrl, instanteSP, podeFinalizar } from '@/lib/agenda'
-import { dataSP, formatarDataAmigavel, formatarHora, hojeSP, primeiroNome, somarDias } from '@/lib/format'
+import { dataSP, formatarDataAmigavel, formatarHora, formatarMesAno, hojeSP, primeiroNome, somarDias } from '@/lib/format'
 import {
   corDoBarbeiro,
   deslocar,
@@ -20,6 +20,7 @@ import {
 import { Carregando } from '@/components/ui/carregando'
 import { Aviso } from '@/components/ui/form'
 import { SeletorData } from '@/components/agenda/seletor-data'
+import { MiniCalendario } from '@/components/agenda/mini-calendario'
 import { CardAgendamento, type SaldoServico } from '@/components/agenda/card-agendamento'
 import {
   FaixasBloqueio,
@@ -105,7 +106,10 @@ async function Agenda({ searchParams }: Pick<PageProps<'/admin/agenda'>, 'search
     .order('barber_id')
   if (barberId) consulta = consulta.eq('barber_id', barberId)
 
-  const [doPeriodo, bloqueios, expediente, livres] = await Promise.all([
+  // Mini-calendário: mês navegável à parte (?mes=AAAA-MM); padrão = mês da data do planner
+  const mesMini = typeof sp.mes === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.mes) ? sp.mes : data.slice(0, 7)
+
+  const [doPeriodo, bloqueios, expediente, livres, resumoMes] = await Promise.all([
     consulta.then((r) => exigir(r, 'agenda_periodo')),
     supabase
       .from('schedule_blocks')
@@ -121,6 +125,13 @@ async function Agenda({ searchParams }: Pick<PageProps<'/admin/agenda'>, 'search
     servicoGrade && livresDe && livresAte && livresDe <= livresAte
       ? horariosLivres(supabase, { serviceId: servicoGrade.id, de: livresDe, ate: livresAte, barberId })
       : Promise.resolve([]),
+    supabase
+      .rpc('resumo_mes_agenda', {
+        p_ano: Number(mesMini.slice(0, 4)),
+        p_mes: Number(mesMini.slice(5, 7)),
+        p_barber_id: barberId,
+      })
+      .then((r) => exigir(r, 'resumo_mes_agenda')),
   ])
 
   // Barbeiros exibidos: o filtrado, ou todos que atendem (e quem tiver horário no período)
@@ -151,17 +162,30 @@ async function Agenda({ searchParams }: Pick<PageProps<'/admin/agenda'>, 'search
     linkDia: (d) => url({ data: d, visao: 'dia' }),
   }
 
-  function url(mudancas: { data?: string; visao?: Visao | null; barbeiro?: string }) {
+  function url(mudancas: { data?: string; visao?: Visao | null; barbeiro?: string; mes?: string }) {
     const q = new URLSearchParams({ data: mudancas.data ?? data, barbeiro: mudancas.barbeiro ?? filtro })
     const v = mudancas.visao === undefined ? visaoPedida : mudancas.visao
     if (v) q.set('visao', v)
+    if (mudancas.mes) q.set('mes', mudancas.mes)
     return `/admin/agenda?${q}`
   }
+
+  const miniCalendario = (
+    <MiniCalendario
+      mes={mesMini}
+      dias={resumoMes}
+      selecionado={data}
+      hoje={hoje}
+      linkDia={(d) => url({ data: d })}
+      linkMes={(m) => url({ mes: m })}
+    />
+  )
 
   // --- Detalhes do dia (cards com ações), só quando a visão "dia" é renderizada -------------
   const temDia = visoes.some((v) => v.visao === 'dia')
   const doDia = temDia ? doPeriodo.filter((a) => dataSP(a.data_hora_inicio) === data) : []
-  const [observacoes, pacotes] = doDia.length
+  const avulsosAbertos = doDia.filter((a) => a.tipo === 'avulso' && a.status === 'agendado').map((a) => a.id)
+  const [observacoes, pacotes, valores] = doDia.length
     ? await Promise.all([
         // Observação interna não é legível pela API (o cliente leria a dele): vem por RPC só da equipe.
         supabase
@@ -175,9 +199,16 @@ async function Agenda({ searchParams }: Pick<PageProps<'/admin/agenda'>, 'search
           .in('client_id', [...new Set(doDia.map((a) => a.client_id))])
           .eq('status', 'ativo')
           .then((r) => exigir(r, 'saldos_agenda')),
+        // Valor combinado dos avulsos em aberto: pré-preenche a cobrança ao concluir
+        avulsosAbertos.length
+          ? supabase
+              .rpc('valores_agendamentos_abertos', { p_ids: avulsosAbertos })
+              .then((r) => exigir(r, 'valores_agenda'))
+          : Promise.resolve([]),
       ])
-    : [[], []]
+    : [[], [], []]
   const obsPorId = new Map(observacoes.map((o) => [o.id, o.observacao]))
+  const valorPorId = new Map(valores.map((v) => [v.id, v.valor_centavos]))
 
   function saldoDoCliente(clientId: string): SaldoServico[] {
     const porServico = new Map<string, SaldoServico>()
@@ -240,125 +271,143 @@ async function Agenda({ searchParams }: Pick<PageProps<'/admin/agenda'>, 'search
         <Legenda />
       </div>
 
-      {visoes.map(({ visao, classe }) => {
-        const { dias } = periodoDaVisao(visao, data)
-        const ctx: ContextoPlanner = {
-          ...base,
-          linkAgendamento: (a) =>
-            visao === 'dia' ? `#ag-${a.id}` : `${url({ data: dataSP(a.inicio), visao: 'dia' })}#ag-${a.id}`,
-        }
-        const titulo =
-          visao === 'dia' ? formatarDataAmigavel(data, hoje) : visao === 'semana' ? tituloDaSemana(data) : tituloDoMes(data)
-        const contemHoje = dias.includes(hoje) && (visao !== 'mes' || data.slice(0, 7) === hoje.slice(0, 7))
+      {/* Celular: mini-calendário recolhível no topo */}
+      <details className="rounded-2xl border border-zinc-800 bg-zinc-900/60 md:hidden" open={'mes' in sp}>
+        <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm text-zinc-300">
+          <CalendarRange className="size-4 text-amber-400" aria-hidden />
+          <span className="flex-1 first-letter:uppercase">Calendário de {formatarMesAno(`${mesMini}-01`)}</span>
+        </summary>
+        <div className="border-t border-zinc-800 p-4">{miniCalendario}</div>
+      </details>
 
-        return (
-          <section key={visao} className={`space-y-4 ${classe}`} aria-label={`Visão: ${ROTULO_VISAO[visao]}`}>
-            {/* Navegação do período + troca de visão */}
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex min-w-0 flex-1 items-center gap-2">
-                <Link
-                  href={url({ data: deslocar(visao, data, -1) })}
-                  aria-label="Período anterior"
-                  className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
-                >
-                  <ChevronLeft className="size-5" aria-hidden />
-                </Link>
-                <div className="min-w-0 flex-1 text-center md:flex-none md:px-2 md:text-left">
-                  <p className="truncate font-semibold first-letter:uppercase">{titulo}</p>
-                  {!contemHoje && (
-                    <Link href={url({ data: hoje })} className="text-xs text-amber-400">
-                      Voltar para hoje
+      <div className="md:grid md:grid-cols-[15rem_minmax(0,1fr)] md:items-start md:gap-5">
+        {/* Telas médias/grandes: mini-calendário fixo na lateral esquerda */}
+        <aside className="hidden rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 md:sticky md:top-20 md:block" aria-label="Calendário do mês">
+          {miniCalendario}
+        </aside>
+
+        <div className="min-w-0 space-y-4">
+          {visoes.map(({ visao, classe }) => {
+            const { dias } = periodoDaVisao(visao, data)
+            const ctx: ContextoPlanner = {
+              ...base,
+              linkAgendamento: (a) =>
+                visao === 'dia' ? `#ag-${a.id}` : `${url({ data: dataSP(a.inicio), visao: 'dia' })}#ag-${a.id}`,
+            }
+            const titulo =
+              visao === 'dia' ? formatarDataAmigavel(data, hoje) : visao === 'semana' ? tituloDaSemana(data) : tituloDoMes(data)
+            const contemHoje = dias.includes(hoje) && (visao !== 'mes' || data.slice(0, 7) === hoje.slice(0, 7))
+
+            return (
+              <section key={visao} className={`space-y-4 ${classe}`} aria-label={`Visão: ${ROTULO_VISAO[visao]}`}>
+                {/* Navegação do período + troca de visão */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <Link
+                      href={url({ data: deslocar(visao, data, -1) })}
+                      aria-label="Período anterior"
+                      className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
+                    >
+                      <ChevronLeft className="size-5" aria-hidden />
                     </Link>
-                  )}
-                </div>
-                <Link
-                  href={url({ data: deslocar(visao, data, 1) })}
-                  aria-label="Próximo período"
-                  className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
-                >
-                  <ChevronRight className="size-5" aria-hidden />
-                </Link>
-                <SeletorData
-                  valor={data}
-                  base="/admin/agenda"
-                  extras={{ barbeiro: filtro, ...(visaoPedida ? { visao: visaoPedida } : {}) }}
-                />
-              </div>
-              <div role="group" aria-label="Visualização" className="flex rounded-xl border border-zinc-800 bg-zinc-900 p-1">
-                {(['dia', 'semana', 'mes'] as const).map((v) => (
-                  <Link
-                    key={v}
-                    href={url({ visao: v })}
-                    aria-current={v === visao ? 'page' : undefined}
-                    className={`rounded-lg px-3 py-1.5 text-sm transition ${
-                      v === visao ? 'bg-amber-500 font-semibold text-zinc-950' : 'text-zinc-400 hover:text-zinc-100'
-                    }`}
-                  >
-                    {ROTULO_VISAO[v]}
-                  </Link>
-                ))}
-              </div>
-            </div>
-
-            {visao === 'mes' ? (
-              <VisaoMes ctx={ctx} dias={dias} mes={data.slice(0, 7)} />
-            ) : visao === 'semana' ? (
-              <GradeHorarios ctx={ctx} dias={dias} semana />
-            ) : (
-              <>
-                <FaixasBloqueio ctx={ctx} dia={data} />
-                <GradeHorarios ctx={ctx} dias={dias} />
-
-                <p className="text-sm text-zinc-500">
-                  {abertos} {abertos === 1 ? 'agendado' : 'agendados'} · {concluidos}{' '}
-                  {concluidos === 1 ? 'concluído' : 'concluídos'}
-                  {canceladosDia.length > 0 &&
-                    ` · ${canceladosDia.length} ${canceladosDia.length === 1 ? 'cancelado' : 'cancelados'}`}
-                </p>
-
-                {ativosDia.length ? (
-                  <ul className="grid gap-3 lg:grid-cols-2">
-                    {ativosDia.map((a) => (
-                      <CardAgendamento
-                        key={a.id}
-                        a={{ ...a, observacao: obsPorId.get(a.id) ?? null }}
-                        barbeiro={nomeBarbeiro(a.barber_id)}
-                        cor={comCor.find((b) => b.id === a.barber_id)?.cor}
-                        saldo={saldoDoCliente(a.client_id)}
-                        podeFinalizar={podeFinalizar(a.data_hora_inicio, hoje)}
-                        hoje={hoje}
-                      />
+                    <div className="min-w-0 flex-1 text-center md:flex-none md:px-2 md:text-left">
+                      <p className="truncate font-semibold first-letter:uppercase">{titulo}</p>
+                      {!contemHoje && (
+                        <Link href={url({ data: hoje })} className="text-xs text-amber-400">
+                          Voltar para hoje
+                        </Link>
+                      )}
+                    </div>
+                    <Link
+                      href={url({ data: deslocar(visao, data, 1) })}
+                      aria-label="Próximo período"
+                      className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
+                    >
+                      <ChevronRight className="size-5" aria-hidden />
+                    </Link>
+                    <SeletorData
+                      valor={data}
+                      base="/admin/agenda"
+                      extras={{ barbeiro: filtro, ...(visaoPedida ? { visao: visaoPedida } : {}) }}
+                    />
+                  </div>
+                  <div role="group" aria-label="Visualização" className="flex rounded-xl border border-zinc-800 bg-zinc-900 p-1">
+                    {(['dia', 'semana', 'mes'] as const).map((v) => (
+                      <Link
+                        key={v}
+                        href={url({ visao: v })}
+                        aria-current={v === visao ? 'page' : undefined}
+                        className={`rounded-lg px-3 py-1.5 text-sm transition ${
+                          v === visao ? 'bg-amber-500 font-semibold text-zinc-950' : 'text-zinc-400 hover:text-zinc-100'
+                        }`}
+                      >
+                        {ROTULO_VISAO[v]}
+                      </Link>
                     ))}
-                  </ul>
-                ) : (
-                  <p className="rounded-2xl border border-dashed border-zinc-800 p-6 text-center text-sm text-zinc-500">
-                    Nenhum atendimento neste dia. Toque num horário livre da grade para agendar.
-                  </p>
-                )}
+                  </div>
+                </div>
 
-                {canceladosDia.length > 0 && (
-                  <details className="rounded-2xl border border-zinc-800 bg-zinc-900/40">
-                    <summary className="cursor-pointer px-4 py-3 text-sm text-zinc-400">
-                      Cancelados ({canceladosDia.length})
-                    </summary>
-                    <ul className="divide-y divide-zinc-800 border-t border-zinc-800">
-                      {canceladosDia.map((a) => (
-                        <li key={a.id} className="flex items-center gap-3 px-4 py-2.5 text-sm text-zinc-500">
-                          <span className="tabular-nums">{formatarHora(a.data_hora_inicio)}</span>
-                          <span className="min-w-0 flex-1 truncate">
-                            {a.cliente?.nome_completo ?? 'Cliente'} · {a.services?.nome ?? 'Serviço'}
-                          </span>
-                          <span className="shrink-0 text-xs">{primeiroNome(nomeBarbeiro(a.barber_id))}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
+                {visao === 'mes' ? (
+                  <VisaoMes ctx={ctx} dias={dias} mes={data.slice(0, 7)} />
+                ) : visao === 'semana' ? (
+                  <GradeHorarios ctx={ctx} dias={dias} semana />
+                ) : (
+                  <>
+                    <FaixasBloqueio ctx={ctx} dia={data} />
+                    <GradeHorarios ctx={ctx} dias={dias} />
+
+                    <p className="text-sm text-zinc-500">
+                      {abertos} {abertos === 1 ? 'agendado' : 'agendados'} · {concluidos}{' '}
+                      {concluidos === 1 ? 'concluído' : 'concluídos'}
+                      {canceladosDia.length > 0 &&
+                        ` · ${canceladosDia.length} ${canceladosDia.length === 1 ? 'cancelado' : 'cancelados'}`}
+                    </p>
+
+                    {ativosDia.length ? (
+                      <ul className="grid gap-3 lg:grid-cols-2">
+                        {ativosDia.map((a) => (
+                          <CardAgendamento
+                            key={a.id}
+                            a={{ ...a, observacao: obsPorId.get(a.id) ?? null, valor_centavos: valorPorId.get(a.id) ?? null }}
+                            barbeiro={nomeBarbeiro(a.barber_id)}
+                            cor={comCor.find((b) => b.id === a.barber_id)?.cor}
+                            saldo={saldoDoCliente(a.client_id)}
+                            podeFinalizar={podeFinalizar(a.data_hora_inicio, hoje)}
+                            hoje={hoje}
+                          />
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="rounded-2xl border border-dashed border-zinc-800 p-6 text-center text-sm text-zinc-500">
+                        Nenhum atendimento neste dia. Toque num horário livre da grade para agendar.
+                      </p>
+                    )}
+
+                    {canceladosDia.length > 0 && (
+                      <details className="rounded-2xl border border-zinc-800 bg-zinc-900/40">
+                        <summary className="cursor-pointer px-4 py-3 text-sm text-zinc-400">
+                          Cancelados ({canceladosDia.length})
+                        </summary>
+                        <ul className="divide-y divide-zinc-800 border-t border-zinc-800">
+                          {canceladosDia.map((a) => (
+                            <li key={a.id} className="flex items-center gap-3 px-4 py-2.5 text-sm text-zinc-500">
+                              <span className="tabular-nums">{formatarHora(a.data_hora_inicio)}</span>
+                              <span className="min-w-0 flex-1 truncate">
+                                {a.cliente?.nome_completo ?? 'Cliente'} · {a.services?.nome ?? 'Serviço'}
+                              </span>
+                              <span className="shrink-0 text-xs">{primeiroNome(nomeBarbeiro(a.barber_id))}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </>
                 )}
-              </>
-            )}
-          </section>
-        )
-      })}
+              </section>
+            )
+          })}
+        </div>
+      </div>
     </div>
   )
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Suspense } from 'react'
-import { CalendarClock, Infinity as InfinityIcon, Pencil, Plus } from 'lucide-react'
+import { CalendarClock, Infinity as InfinityIcon, Pencil, Plus, Scissors } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { modelosDePacote } from '@/lib/dados'
 import { formatarDias, formatarMoeda } from '@/lib/format'
@@ -27,6 +27,14 @@ export default function PacotesPage(props: PageProps<'/admin/pacotes'>) {
           Novo
         </Link>
       </div>
+      <Link
+        href="/admin/servicos"
+        className="flex items-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/60 px-4 py-3 text-sm transition hover:border-zinc-700"
+      >
+        <Scissors className="size-4 text-amber-400" aria-hidden />
+        <span className="flex-1">Serviços, preços avulsos e durações</span>
+        <span className="text-amber-400">Abrir</span>
+      </Link>
       <Suspense fallback={<Carregando />}>
         <ListaModelos searchParams={props.searchParams} />
       </Suspense>

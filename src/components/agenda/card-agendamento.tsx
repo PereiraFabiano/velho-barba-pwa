@@ -21,6 +21,8 @@ export type AgendamentoCard = {
   status: StatusAgendamento
   tipo: 'pacote' | 'avulso'
   observacao: string | null
+  /** valor combinado do avulso em aberto (via valores_agendamentos_abertos) */
+  valor_centavos: number | null
   client_id: string
   services: { nome: string } | null
   cliente: { nome_completo: string; telefone: string | null } | null
@@ -118,7 +120,7 @@ export function CardAgendamento({
           />
         )}
       </div>
-      {aberto && <AcoesAgendamento id={a.id} podeFinalizar={podeFinalizar} />}
+      {aberto && <AcoesAgendamento id={a.id} podeFinalizar={podeFinalizar} tipo={a.tipo} valorCentavos={a.valor_centavos} />}
     </li>
   )
 }

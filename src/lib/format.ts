@@ -170,3 +170,10 @@ export function formatarMesAno(dataISO: string) {
 export function inicioDoMes(dataISO: string) {
   return `${dataISO.slice(0, 7)}-01`
 }
+
+/** 390 -> "6h 30min" · 45 -> "45min" · 540 -> "9h 00min" */
+export function formatarDuracao(minutos: number) {
+  const m = Math.max(Math.round(minutos), 0)
+  const h = Math.floor(m / 60)
+  return h ? `${h}h ${String(m % 60).padStart(2, '0')}min` : `${m}min`
+}

@@ -140,6 +140,23 @@ export async function horariosLivres(
   )
 }
 
+/** Status de cada dia do mês (disponivel/lotado/bloqueado) para o serviço e o barbeiro (nulo = qualquer). */
+export async function resumoMesCliente(
+  supabase: SupabaseServer,
+  { mes, serviceId, barberId }: { mes: string; serviceId: string; barberId?: string | null },
+) {
+  const [ano, m] = mes.split('-').map(Number)
+  return exigir(
+    await supabase.rpc('resumo_mes_cliente', {
+      p_ano: ano,
+      p_mes: m,
+      p_service_id: serviceId,
+      p_barber_id: barberId ?? null,
+    }),
+    'resumo_mes_cliente',
+  )
+}
+
 /** Próximos agendamentos em aberto do cliente (RLS: só os dele). */
 export async function proximosAgendamentos(supabase: SupabaseServer, clientId: string) {
   return exigir(

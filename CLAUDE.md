@@ -54,7 +54,8 @@ supabase/seed.sql      # dados 100% fictícios para desenvolvimento
 8. **Histórico imutável**: `package_usage_logs` é append-only (sem UPDATE/DELETE). Tipos: `consumo`, `estorno`, `migracao_inicial` (saldo trazido da caderneta).
 9. **Agenda**: um barbeiro não pode ter dois agendamentos `agendado` sobrepostos (exclusion constraint `appointments_sem_sobreposicao`). Agendamento `pacote` exige `client_package_id` do próprio cliente; `avulso` exige nulo.
 10. **Ninguém escreve direto** em `appointments`, `client_packages`, `client_package_credits` e `package_usage_logs` (nem a equipe): toda escrita passa por RPCs `security definer` que validam saldo, dono e horário.
-11. **Faturamento só para admin**: `client_packages.valor_pago_centavos` e `appointments.valor_centavos` não são legíveis pela API (privilégio por coluna); use `painel_financeiro` / `valores_pacotes`. Observações internas (`appointments.observacao`, `package_usage_logs.observacao`) idem — equipe lê via `observacoes_agendamentos` / `historico_servicos`.
+11. **Faturamento só para admin**: `client_packages.valor_pago_centavos` e os valores do avulso em `appointments` (`valor_centavos`, `preco_tabela_centavos`, `valor_cobrado_centavos`, `forma_pagamento`) não são legíveis pela API (privilégio por coluna); use `caixa_extrato` / `caixa_resumo` / `painel_financeiro` / `valores_pacotes` (admin) e `valores_agendamentos_abertos` (equipe, só avulsos em aberto).
+12. **Caixa = regime de caixa**: entram avulsos concluídos (valor efetivamente cobrado) e pacotes pela `data_pagamento`; atendimento que consome crédito de pacote nunca é entrada (mas conta no desempenho da cadeira). Observações internas (`appointments.observacao`, `package_usage_logs.observacao`) idem — equipe lê via `observacoes_agendamentos` / `historico_servicos`.
 
 ## Comandos
 - `npm run dev` — desenvolvimento

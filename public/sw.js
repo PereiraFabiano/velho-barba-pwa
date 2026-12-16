@@ -4,7 +4,7 @@
 // - Nunca cacheia HTML autenticado nem chamadas ao Supabase (dados de outros usuários
 //   poderiam vazar em aparelhos compartilhados).
 
-const VERSAO = 'v1'
+const VERSAO = 'v2'
 const CACHE_ESTATICO = `velho-barba-estatico-${VERSAO}`
 const PAGINA_OFFLINE = '/offline'
 const PRECACHE = [PAGINA_OFFLINE, '/icons/icon-192.png', '/icons/icon-512.png']

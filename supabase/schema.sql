@@ -658,6 +658,7 @@ begin
     insert into public.client_package_credits (client_package_id, service_id, quantidade_total)
     select v_pacote, it.service_id, it.quantidade
     from public.package_template_items it
+    join public.services s on s.id = it.service_id and s.ativo
     where it.template_id = p_template_id;
   end if;
 
@@ -1113,17 +1114,22 @@ begin
     end if;
   end if;
 
-  -- Avulso guarda o preço do dia (receita não muda se o preço do serviço mudar depois).
+  -- Avulso guarda o preço de tabela do dia e o valor combinado (receita não muda se o preço do
+  -- serviço mudar depois). Valor cobrado e forma de pagamento só nascem na conclusão.
   if tg_op = 'INSERT' then
     if new.tipo = 'avulso' then
-      if new.valor_centavos is null then
-        select s.preco_avulso_centavos into new.valor_centavos from public.services s where s.id = new.service_id;
-      end if;
+      select s.preco_avulso_centavos into new.preco_tabela_centavos from public.services s where s.id = new.service_id;
+      new.valor_centavos := coalesce(new.valor_centavos, new.preco_tabela_centavos);
     else
       new.valor_centavos := null;
+      new.preco_tabela_centavos := null;
     end if;
+    new.valor_cobrado_centavos := null;
+    new.forma_pagamento := null;
   elsif v_vinculando then
-    new.valor_centavos := null;  -- deixou de ser avulso: não entra na receita de avulsos
+    -- deixou de ser avulso: não entra na receita de avulsos
+    new.valor_centavos := null;
+    new.preco_tabela_centavos := null;
   end if;
 
   if new.tipo = 'pacote' and new.status = 'agendado' then
@@ -1403,13 +1409,16 @@ $$;
 --          'avulso'   = sem pacote;
 --          'auto'     = usa pacote se houver crédito válido, senão avulso.
 -- Pacote escolhido: o que vence primeiro (sem prazo por último), depois o mais antigo.
+drop function if exists public.agendar_horario(uuid, timestamptz, uuid, text, uuid, text);
+
 create or replace function public.agendar_horario(
-  p_service_id  uuid,
-  p_inicio      timestamptz,
-  p_barber_id   uuid default null,
-  p_modo        text default 'auto',
-  p_client_id   uuid default null,
-  p_observacao  text default null
+  p_service_id    uuid,
+  p_inicio        timestamptz,
+  p_barber_id     uuid default null,
+  p_modo          text default 'auto',
+  p_client_id     uuid default null,
+  p_observacao    text default null,
+  p_valor_centavos integer default null
 )
 returns uuid
 language plpgsql
@@ -1436,6 +1445,14 @@ begin
   end if;
   if p_inicio is null then
     raise exception 'Escolha um horário.' using errcode = '22023';
+  end if;
+  if p_valor_centavos is not null then
+    if not v_staff then
+      raise exception 'Somente a equipe define o valor do atendimento.' using errcode = '42501';
+    end if;
+    if p_valor_centavos < 0 or p_valor_centavos > 10000000 then
+      raise exception 'Valor inválido.' using errcode = '22023';
+    end if;
   end if;
 
   if v_staff then
@@ -1525,15 +1542,16 @@ begin
   end if;
 
   begin
-    -- Os triggers validam o pacote e reservam 1 crédito (quantidade_reservada + 1)
+    -- Os triggers validam o pacote, reservam 1 crédito e congelam o preço de tabela do avulso
     insert into public.appointments (
       client_id, barber_id, service_id, client_package_id, data_hora_inicio, data_hora_fim,
-      tipo, observacao, criado_por
+      tipo, observacao, criado_por, valor_centavos
     ) values (
       v_cliente, v_barbeiro, p_service_id, v_pacote, p_inicio, v_fim,
       case when v_pacote is null then 'avulso'::public.tipo_agendamento else 'pacote'::public.tipo_agendamento end,
       case when v_staff then nullif(left(btrim(p_observacao), 300), '') end,
-      v_eu
+      v_eu,
+      case when v_pacote is null and v_staff then p_valor_centavos end
     )
     returning id into v_id;
   exception when exclusion_violation then
@@ -1582,9 +1600,13 @@ end;
 $$;
 
 -- Equipe: conclui (reserva -> usada + log de consumo, via trigger) ou marca falta (libera a reserva).
+drop function if exists public.finalizar_agendamento(uuid, public.status_agendamento);
+
 create or replace function public.finalizar_agendamento(
-  p_appointment_id  uuid,
-  p_status          public.status_agendamento
+  p_appointment_id          uuid,
+  p_status                  public.status_agendamento,
+  p_valor_cobrado_centavos  integer default null,
+  p_forma_pagamento         public.forma_pagamento default null
 )
 returns void
 language plpgsql
@@ -1592,7 +1614,8 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_ag  public.appointments%rowtype;
+  v_ag     public.appointments%rowtype;
+  v_valor  integer;
 begin
   if not public.is_staff() then
     raise exception 'Apenas a equipe pode finalizar atendimentos.' using errcode = '42501';
@@ -1610,6 +1633,23 @@ begin
   end if;
   if (v_ag.data_hora_inicio at time zone 'America/Sao_Paulo')::date > public.hoje_sp() then
     raise exception 'Só é possível finalizar atendimentos de hoje ou de dias anteriores.' using errcode = 'P0001';
+  end if;
+
+  if p_status = 'concluido' and v_ag.tipo = 'avulso' then
+    -- Sem valor informado: cobra o valor combinado no agendamento
+    v_valor := coalesce(p_valor_cobrado_centavos, v_ag.valor_centavos, v_ag.preco_tabela_centavos, 0);
+    if v_valor < 0 or v_valor > 10000000 then
+      raise exception 'Valor cobrado inválido.' using errcode = '22023';
+    end if;
+    update public.appointments
+       set status = p_status, status_alterado_por = public.app_profile_id(), status_alterado_em = now(),
+           valor_cobrado_centavos = v_valor, forma_pagamento = p_forma_pagamento
+     where id = p_appointment_id;
+    return;
+  end if;
+
+  if p_status = 'concluido' and (p_valor_cobrado_centavos is not null or p_forma_pagamento is not null) then
+    raise exception 'Atendimento de pacote não tem cobrança: o crédito do pacote é consumido.' using errcode = '22023';
   end if;
 
   update public.appointments
@@ -1779,8 +1819,38 @@ do $$ begin
       or (tipo = 'pacote' and valor_centavos is null)
     );
 exception when duplicate_object then null; end $$;
+-- Cobrança do avulso (16/12/2026): preço de tabela, valor cobrado e forma de pagamento na conclusão
+alter table public.appointments add column if not exists preco_tabela_centavos integer;
+alter table public.appointments add column if not exists valor_cobrado_centavos integer;
+alter table public.appointments add column if not exists forma_pagamento public.forma_pagamento;
+
 comment on column public.appointments.valor_centavos is
-  'Preço do avulso no momento do agendamento (nulo em pacote). Leitura só pelo admin, via painel_financeiro.';
+  'Valor combinado do avulso no agendamento (preço de tabela do dia ou o valor ajustado pela equipe). Nulo em pacote. Só admin lê.';
+comment on column public.appointments.preco_tabela_centavos is
+  'Preço de tabela do serviço no momento do agendamento (base do desconto). Nulo em pacote. Só admin lê.';
+comment on column public.appointments.valor_cobrado_centavos is
+  'Valor efetivamente cobrado na conclusão do avulso (entra no caixa). Só admin lê.';
+comment on column public.appointments.forma_pagamento is
+  'Forma de pagamento informada na conclusão do avulso. Só admin lê.';
+
+-- Avulsos já existentes: preço de tabela = valor congelado; concluídos antigos = cobrado pelo valor congelado
+update public.appointments
+   set preco_tabela_centavos = valor_centavos
+ where tipo = 'avulso' and preco_tabela_centavos is null and valor_centavos is not null;
+update public.appointments
+   set valor_cobrado_centavos = valor_centavos
+ where tipo = 'avulso' and status = 'concluido' and valor_cobrado_centavos is null and valor_centavos is not null;
+
+do $$ begin
+  alter table public.appointments
+    add constraint appointments_cobranca_ck check (
+      (tipo = 'pacote' and preco_tabela_centavos is null and valor_cobrado_centavos is null and forma_pagamento is null)
+      or (tipo = 'avulso'
+          and (preco_tabela_centavos is null or preco_tabela_centavos >= 0)
+          and (valor_cobrado_centavos is null or valor_cobrado_centavos >= 0)
+          and ((valor_cobrado_centavos is null and forma_pagamento is null) or status = 'concluido'))
+    );
+exception when duplicate_object then null; end $$;
 
 -- Faturamento do período (datas inclusivas). Somente admin.
 --   pacotes: vendas com data_pagamento no período (inclui renovações e migrações da caderneta)
@@ -1815,7 +1885,8 @@ begin
     where cp.data_pagamento between p_inicio and p_fim
     group by cp.forma_pagamento
   ), av as (
-    select count(*)::integer as qtd, coalesce(sum(a.valor_centavos), 0)::bigint as total
+    select count(*)::integer as qtd,
+           coalesce(sum(coalesce(a.valor_cobrado_centavos, a.valor_centavos)), 0)::bigint as total
     from public.appointments a
     where a.tipo = 'avulso'
       and a.status = 'concluido'
@@ -1862,6 +1933,485 @@ as $$
   where a.id = any (p_ids)
     and a.observacao is not null
     and public.is_staff()
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Serviços, caixa diário, desempenho por cadeira e mini-calendário (16/12/2026)
+-- -----------------------------------------------------------------------------
+
+-- Valor combinado dos avulsos AINDA EM ABERTO (pré-preenche a conclusão). Equipe.
+-- Não expõe receita: concluídos/cancelados não entram.
+create or replace function public.valores_agendamentos_abertos(p_ids uuid[])
+returns table (id uuid, valor_centavos integer, preco_tabela_centavos integer)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select a.id, coalesce(a.valor_centavos, a.preco_tabela_centavos, s.preco_avulso_centavos),
+         coalesce(a.preco_tabela_centavos, s.preco_avulso_centavos)
+  from public.appointments a
+  join public.services s on s.id = a.service_id
+  where a.id = any (p_ids)
+    and a.tipo = 'avulso'
+    and a.status = 'agendado'
+    and public.is_staff()
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Serviços: excluir (nunca usado) ou desativar (com histórico). Somente admin.
+-- -----------------------------------------------------------------------------
+create or replace function public.remover_servico(p_service_id uuid)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Somente administradores gerenciam serviços.' using errcode = '42501';
+  end if;
+
+  perform 1 from public.services where id = p_service_id for update;
+  if not found then
+    raise exception 'Serviço não encontrado.' using errcode = 'P0002';
+  end if;
+
+  if exists (select 1 from public.package_template_items where service_id = p_service_id)
+     or exists (select 1 from public.client_package_credits where service_id = p_service_id)
+     or exists (select 1 from public.appointments where service_id = p_service_id)
+     or exists (select 1 from public.package_usage_logs where service_id = p_service_id) then
+    update public.services set ativo = false where id = p_service_id;
+    return 'desativado';
+  end if;
+
+  delete from public.services where id = p_service_id;
+  return 'excluido';
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Caixa (regime de caixa). Somente admin. Datas inclusivas, no máx. 366 dias.
+--    Entradas = avulsos CONCLUÍDOS no período (valor efetivamente cobrado, pela data do atendimento)
+--             + pacotes PAGOS no período (valor_pago_centavos, pela data_pagamento).
+--    Atendimento que consome crédito de pacote NÃO é entrada (o dinheiro entrou na venda do pacote).
+-- -----------------------------------------------------------------------------
+create or replace function public.caixa_extrato(p_inicio date, p_fim date)
+returns table (
+  id                     uuid,
+  origem                 text,
+  data                   date,
+  momento                timestamptz,
+  cliente                text,
+  descricao              text,
+  profissional           text,
+  forma_pagamento        public.forma_pagamento,
+  valor_centavos         integer,
+  valor_tabela_centavos  integer
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Somente administradores veem o caixa.' using errcode = '42501';
+  end if;
+  if p_inicio is null or p_fim is null or p_fim < p_inicio or p_fim - p_inicio > 366 then
+    raise exception 'Período inválido.' using errcode = '22023';
+  end if;
+
+  return query
+  select * from (
+    select a.id, 'avulso'::text,
+           (a.data_hora_inicio at time zone 'America/Sao_Paulo')::date,
+           a.data_hora_inicio,
+           c.nome_completo, s.nome, b.nome_completo,
+           a.forma_pagamento,
+           coalesce(a.valor_cobrado_centavos, a.valor_centavos, 0),
+           coalesce(a.preco_tabela_centavos, a.valor_centavos)
+    from public.appointments a
+    join public.services s on s.id = a.service_id
+    join public.profiles c on c.id = a.client_id
+    left join public.profiles b on b.id = a.barber_id
+    where a.tipo = 'avulso'
+      and a.status = 'concluido'
+      and a.data_hora_inicio >= (p_inicio::timestamp at time zone 'America/Sao_Paulo')
+      and a.data_hora_inicio <  ((p_fim + 1)::timestamp at time zone 'America/Sao_Paulo')
+
+    union all
+
+    select cp.id, 'pacote'::text,
+           cp.data_pagamento,
+           -- venda registrada no próprio dia: hora real; pagamento retroativo: meio-dia da data paga
+           case when (cp.created_at at time zone 'America/Sao_Paulo')::date = cp.data_pagamento
+                then cp.created_at
+                else (cp.data_pagamento + time '12:00') at time zone 'America/Sao_Paulo' end,
+           c.nome_completo, cp.nome_pacote_snapshot, r.nome_completo,
+           cp.forma_pagamento,
+           cp.valor_pago_centavos,
+           null::integer
+    from public.client_packages cp
+    join public.profiles c on c.id = cp.client_id
+    left join public.profiles r on r.id = cp.registrado_por
+    where cp.data_pagamento between p_inicio and p_fim
+  ) e
+  order by 4, 2;
+end;
+$$;
+
+-- Totais do caixa por origem e forma de pagamento (forma nula = avulso concluído sem forma informada).
+create or replace function public.caixa_resumo(p_inicio date, p_fim date)
+returns table (
+  origem                  text,
+  forma_pagamento         public.forma_pagamento,
+  quantidade              integer,
+  total_centavos          bigint,
+  total_tabela_centavos   bigint
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select e.origem, e.forma_pagamento, count(*)::integer, sum(e.valor_centavos)::bigint,
+         sum(coalesce(e.valor_tabela_centavos, e.valor_centavos))::bigint
+  from public.caixa_extrato(p_inicio, p_fim) e
+  group by e.origem, e.forma_pagamento
+  order by 1, 2
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Desempenho por cadeira. Somente admin.
+--   minutos_trabalhados: duração dos agendamentos CONCLUÍDOS (pacote e avulso) + baixas rápidas
+--                        (consumo sem agendamento, não estornado: duração atual do serviço)
+--   minutos_capacidade:  expediente semanal atual de cada dia do período, sem almoço,
+--                        descontando folgas/bloqueios do barbeiro e da barbearia inteira
+-- -----------------------------------------------------------------------------
+create or replace function public.desempenho_cadeiras(p_inicio date, p_fim date)
+returns table (
+  barber_id            uuid,
+  nome                 text,
+  minutos_trabalhados  integer,
+  minutos_capacidade   integer,
+  atendimentos         integer,
+  pacote               integer,
+  avulso               integer,
+  por_servico          jsonb
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Somente administradores veem o desempenho da equipe.' using errcode = '42501';
+  end if;
+  if p_inicio is null or p_fim is null or p_fim < p_inicio or p_fim - p_inicio > 366 then
+    raise exception 'Período inválido.' using errcode = '22023';
+  end if;
+
+  return query
+  with periodo as (
+    select (p_inicio::timestamp at time zone 'America/Sao_Paulo') as ini,
+           ((p_fim + 1)::timestamp at time zone 'America/Sao_Paulo') as fim
+  ),
+  feitos as (
+    select a.barber_id, a.service_id, a.tipo::text as tipo,
+           extract(epoch from (a.data_hora_fim - a.data_hora_inicio)) / 60 as minutos
+    from public.appointments a, periodo pe
+    where a.status = 'concluido'
+      and a.data_hora_inicio >= pe.ini and a.data_hora_inicio < pe.fim
+
+    union all
+
+    select l.barber_id, l.service_id, 'pacote', s.duracao_minutos
+    from public.package_usage_logs l
+    join public.services s on s.id = l.service_id
+    cross join periodo pe
+    where l.tipo_movimentacao = 'consumo'
+      and l.appointment_id is null
+      and l.barber_id is not null
+      and l.data_hora >= pe.ini and l.data_hora < pe.fim
+      and not exists (select 1 from public.package_usage_logs e where e.estorno_de = l.id)
+  ),
+  equipe as (
+    select p.id, p.nome_completo
+    from public.profiles p
+    where p.role in ('barber', 'admin')
+      and (p.ativo or exists (select 1 from feitos f where f.barber_id = p.id))
+  ),
+  turnos as (
+    select h.barber_id,
+           tstzrange((d.dia + t.ini) at time zone 'America/Sao_Paulo',
+                     (d.dia + t.fim) at time zone 'America/Sao_Paulo', '[)') as r
+    from generate_series(p_inicio, p_fim, interval '1 day') as g (d)
+    cross join lateral (select g.d::date as dia) d
+    join public.barber_hours h on h.dia_semana = extract(dow from d.dia) and h.ativo
+    cross join lateral (values
+      (h.hora_abertura, coalesce(h.almoco_inicio, h.hora_fechamento)),
+      (h.almoco_fim, h.hora_fechamento)
+    ) as t (ini, fim)
+    where t.ini is not null and t.fim > t.ini
+  ),
+  expediente as (
+    select t.barber_id, range_agg(t.r) as mr from turnos t group by t.barber_id
+  ),
+  bloqueios as (
+    select q.id as barber_id, range_agg(tstzrange(b.inicio, b.fim, '[)')) as mr
+    from equipe q
+    join public.schedule_blocks b on (b.barber_id is null or b.barber_id = q.id)
+    cross join periodo pe
+    where b.inicio < pe.fim and b.fim > pe.ini
+    group by q.id
+  ),
+  capacidade as (
+    select x.barber_id,
+           coalesce((select sum(extract(epoch from (upper(r) - lower(r))))
+                     from unnest(x.mr - coalesce(bl.mr, '{}'::tstzmultirange)) as r), 0) / 60 as minutos
+    from expediente x
+    left join bloqueios bl on bl.barber_id = x.barber_id
+  ),
+  por_servico as (
+    select f.barber_id,
+           jsonb_agg(jsonb_build_object('servico', s.nome, 'quantidade', f.qtd,
+                                        'pacote', f.pac, 'avulso', f.avu)
+                     order by f.qtd desc, s.nome) as lista
+    from (
+      select f.barber_id, f.service_id, count(*)::integer as qtd,
+             count(*) filter (where f.tipo = 'pacote')::integer as pac,
+             count(*) filter (where f.tipo = 'avulso')::integer as avu
+      from feitos f group by f.barber_id, f.service_id
+    ) f
+    join public.services s on s.id = f.service_id
+    group by f.barber_id
+  )
+  select q.id, q.nome_completo,
+         coalesce((select round(sum(f.minutos)) from feitos f where f.barber_id = q.id), 0)::integer,
+         coalesce((select round(c.minutos) from capacidade c where c.barber_id = q.id), 0)::integer,
+         (select count(*) from feitos f where f.barber_id = q.id)::integer,
+         (select count(*) from feitos f where f.barber_id = q.id and f.tipo = 'pacote')::integer,
+         (select count(*) from feitos f where f.barber_id = q.id and f.tipo = 'avulso')::integer,
+         coalesce((select ps.lista from por_servico ps where ps.barber_id = q.id), '[]'::jsonb)
+  from equipe q
+  order by q.nome_completo;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Resumo do mês para o mini-calendário da agenda. Equipe.
+--    Grade do serviço mais curto (mesma lógica de horarios_disponiveis), por dia:
+--      'bloqueado' = nenhum horário de expediente sem bloqueio (feriado, folga total, sem expediente)
+--      'lotado'    = há expediente, mas nenhum horário livre (ocupados ou já passados hoje)
+--      'livre'     = ao menos um horário livre
+--    Dias passados: ocupação pelos agendamentos não cancelados (sem a regra do "agora").
+--    p_barber_id nulo = todos os barbeiros ativos.
+-- -----------------------------------------------------------------------------
+create or replace function public.resumo_mes_agenda(p_ano integer, p_mes integer, p_barber_id uuid default null)
+returns table (data date, status text, horarios_livres integer, agendamentos integer, motivo text)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_staff() then
+    raise exception 'Apenas a equipe vê o resumo da agenda.' using errcode = '42501';
+  end if;
+  if p_ano is null or p_ano not between 2000 and 2100 or p_mes is null or p_mes not between 1 and 12 then
+    raise exception 'Mês inválido.' using errcode = '22023';
+  end if;
+
+  return query
+  with cfg as (
+    select make_date(p_ano, p_mes, 1) as d0,
+           (make_date(p_ano, p_mes, 1) + interval '1 month')::date - 1 as d1,
+           make_interval(mins => coalesce((select min(s.duracao_minutos) from public.services s where s.ativo), 60)) as dur,
+           public.hoje_sp() as hoje
+  ),
+  dias as (
+    select (cfg.d0 + n) as dia from cfg, generate_series(0, cfg.d1 - cfg.d0) as n
+  ),
+  equipe as (
+    select p.id from public.profiles p
+    where p.role in ('barber', 'admin') and p.ativo
+      and (p_barber_id is null or p.id = p_barber_id)
+  ),
+  turnos as (
+    select h.barber_id, d.dia, t.ini, t.fim
+    from dias d
+    join public.barber_hours h on h.dia_semana = extract(dow from d.dia) and h.ativo
+    join equipe q on q.id = h.barber_id
+    cross join lateral (values
+      (h.hora_abertura, coalesce(h.almoco_inicio, h.hora_fechamento)),
+      (h.almoco_fim, h.hora_fechamento)
+    ) as t (ini, fim)
+    where t.ini is not null and t.fim > t.ini
+  ),
+  slots as (
+    select tu.barber_id, tu.dia,
+           ((tu.dia + tu.ini) at time zone 'America/Sao_Paulo') + cfg.dur * n as ini,
+           ((tu.dia + tu.ini) at time zone 'America/Sao_Paulo') + cfg.dur * (n + 1) as fim
+    from turnos tu
+    cross join cfg
+    cross join lateral generate_series(
+      0, floor(extract(epoch from (tu.fim - tu.ini)) / extract(epoch from cfg.dur))::integer - 1
+    ) as n
+  ),
+  avaliados as (
+    select s.dia,
+           exists (
+             select 1 from public.schedule_blocks b
+             where (b.barber_id is null or b.barber_id = s.barber_id)
+               and tstzrange(b.inicio, b.fim, '[)') && tstzrange(s.ini, s.fim, '[)')
+           ) as bloqueado,
+           exists (
+             select 1 from public.appointments a
+             where a.barber_id = s.barber_id and a.status <> 'cancelado'
+               and tstzrange(a.data_hora_inicio, a.data_hora_fim, '[)') && tstzrange(s.ini, s.fim, '[)')
+           ) as ocupado,
+           (s.dia >= cfg.hoje and s.ini < now()) as passou
+    from slots s cross join cfg
+  ),
+  por_dia as (
+    select av.dia,
+           count(*) filter (where not av.bloqueado)::integer as abertos,
+           count(*) filter (where not av.bloqueado and not av.ocupado and not av.passou)::integer as livres
+    from avaliados av
+    group by av.dia
+  )
+  select d.dia,
+         case
+           when coalesce(pd.abertos, 0) = 0 then 'bloqueado'
+           when pd.livres > 0 then 'livre'
+           else 'lotado'
+         end,
+         coalesce(pd.livres, 0),
+         (select count(*)::integer from public.appointments a
+          join equipe q on q.id = a.barber_id
+          where a.status <> 'cancelado'
+            and (a.data_hora_inicio at time zone 'America/Sao_Paulo')::date = d.dia),
+         case when coalesce(pd.abertos, 0) = 0 then
+           coalesce(
+             (select b.motivo from public.schedule_blocks b
+              where (b.barber_id is null or b.barber_id in (select q.id from equipe q))
+                and b.inicio < ((d.dia + 1)::timestamp at time zone 'America/Sao_Paulo')
+                and b.fim > (d.dia::timestamp at time zone 'America/Sao_Paulo')
+              order by (b.barber_id is null) desc, b.inicio
+              limit 1),
+             'Sem expediente')
+         end
+  from dias d
+  left join por_dia pd on pd.dia = d.dia
+  order by d.dia;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Resumo do mês para o calendário do agendamento (cliente e equipe).
+--    Mesma grade de horarios_disponiveis para o serviço escolhido (duração, expediente, almoço,
+--    bloqueios/feriados, agendamentos em aberto e antecedência mínima de 30 min para o cliente):
+--      'disponivel' = ao menos um horário livre
+--      'lotado'     = há expediente sem bloqueio, mas nenhum horário livre (ocupados ou já passados hoje)
+--      'bloqueado'  = sem expediente livre de bloqueio (feriado, folga, dia sem expediente),
+--                     dia passado ou fora da janela de 365 dias
+--    Devolve só (data, status): nada de outros clientes, contagens ou motivos de bloqueio.
+--    p_barber_id nulo = sem preferência (qualquer barbeiro ativo).
+-- -----------------------------------------------------------------------------
+create or replace function public.resumo_mes_cliente(
+  p_ano        integer,
+  p_mes        integer,
+  p_service_id uuid,
+  p_barber_id  uuid default null
+)
+returns table (data date, status text)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if public.app_profile_id() is null then
+    raise exception 'Faça login para ver a agenda.' using errcode = '42501';
+  end if;
+  if p_ano is null or p_ano not between 2000 and 2100 or p_mes is null or p_mes not between 1 and 12 then
+    raise exception 'Mês inválido.' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.services s where s.id = p_service_id and s.ativo) then
+    raise exception 'Serviço indisponível.' using errcode = '22023';
+  end if;
+
+  return query
+  with cfg as (
+    select make_date(p_ano, p_mes, 1) as d0,
+           (make_date(p_ano, p_mes, 1) + interval '1 month')::date - 1 as d1,
+           public.hoje_sp() as hoje,
+           public.hoje_sp() + 365 as limite,
+           (select make_interval(mins => s.duracao_minutos) from public.services s where s.id = p_service_id) as dur,
+           now() + case when public.is_staff() then interval '0 minutes' else interval '30 minutes' end as minimo
+  ),
+  dias as (
+    select (cfg.d0 + n) as dia from cfg, generate_series(0, cfg.d1 - cfg.d0) as n
+  ),
+  turnos as (
+    select h.barber_id, d.dia, t.ini, t.fim
+    from dias d
+    cross join cfg
+    join public.barber_hours h on h.dia_semana = extract(dow from d.dia) and h.ativo
+    join public.profiles p on p.id = h.barber_id and p.role in ('barber', 'admin') and p.ativo
+    cross join lateral (values
+      (h.hora_abertura, coalesce(h.almoco_inicio, h.hora_fechamento)),
+      (h.almoco_fim, h.hora_fechamento)
+    ) as t (ini, fim)
+    where (p_barber_id is null or h.barber_id = p_barber_id)
+      and d.dia between cfg.hoje and cfg.limite
+      and t.ini is not null and t.fim > t.ini
+  ),
+  slots as (
+    select tu.barber_id, tu.dia,
+           ((tu.dia + tu.ini) at time zone 'America/Sao_Paulo') + cfg.dur * n as ini
+    from turnos tu
+    cross join cfg
+    cross join lateral generate_series(
+      0, floor(extract(epoch from (tu.fim - tu.ini)) / extract(epoch from cfg.dur))::integer - 1
+    ) as n
+  ),
+  abertos as (
+    -- horários de expediente sem bloqueio/feriado
+    select s.barber_id, s.dia, s.ini
+    from slots s cross join cfg
+    where not exists (
+      select 1 from public.schedule_blocks b
+      where (b.barber_id is null or b.barber_id = s.barber_id)
+        and tstzrange(b.inicio, b.fim, '[)') && tstzrange(s.ini, s.ini + cfg.dur, '[)')
+    )
+  ),
+  por_dia as (
+    select ab.dia,
+           bool_or(
+             ab.ini >= cfg.minimo
+             and not exists (
+               select 1 from public.appointments a
+               where a.barber_id = ab.barber_id
+                 and a.status = 'agendado'
+                 and tstzrange(a.data_hora_inicio, a.data_hora_fim, '[)') && tstzrange(ab.ini, ab.ini + cfg.dur, '[)')
+             )
+           ) as tem_livre
+    from abertos ab cross join cfg
+    group by ab.dia
+  )
+  select d.dia,
+         case
+           when pd.dia is null then 'bloqueado'
+           when pd.tem_livre then 'disponivel'
+           else 'lotado'
+         end
+  from dias d
+  left join por_dia pd on pd.dia = d.dia
+  order by d.dia;
+end;
 $$;
 
 -- Expira pacotes vencidos todo dia às 00:05 (America/Sao_Paulo = 03:05 UTC), se o pg_cron estiver
@@ -2067,7 +2617,9 @@ grant select on table public.client_package_credits to authenticated;
 
 -- Colunas sensíveis fora da API (privilégio por coluna: o RLS escolhe as LINHAS, isto as COLUNAS):
 --   client_packages.valor_pago_centavos  → faturamento: só admin/dono, via painel_financeiro / valores_pacotes
---   appointments.valor_centavos          → idem
+--   appointments.valor_centavos, preco_tabela_centavos, valor_cobrado_centavos, forma_pagamento
+--                                        → idem (caixa_extrato / caixa_resumo; valor dos avulsos em aberto
+--                                          para a equipe por valores_agendamentos_abertos)
 --   appointments.observacao              → nota interna da equipe, via observacoes_agendamentos
 --   package_usage_logs.observacao        → nota interna (motivo de estorno), via historico_servicos
 -- ATENÇÃO: coluna nova nessas tabelas precisa entrar na lista abaixo para ser legível pela API.
@@ -2102,10 +2654,13 @@ revoke execute on function
   public.estornar_lancamento(uuid, text),
   public.historico_servicos(uuid, integer),
   public.horarios_disponiveis(uuid, date, date, uuid),
-  public.agendar_horario(uuid, timestamptz, uuid, text, uuid, text),
+  public.agendar_horario(uuid, timestamptz, uuid, text, uuid, text, integer),
   public.cancelar_agendamento(uuid),
-  public.finalizar_agendamento(uuid, public.status_agendamento),
+  public.finalizar_agendamento(uuid, public.status_agendamento, integer, public.forma_pagamento),
+  public.valores_agendamentos_abertos(uuid[]), public.remover_servico(uuid),
   public.painel_financeiro(date, date), public.valores_pacotes(uuid), public.observacoes_agendamentos(uuid[]),
+  public.caixa_extrato(date, date), public.caixa_resumo(date, date), public.desempenho_cadeiras(date, date),
+  public.resumo_mes_agenda(integer, integer, uuid), public.resumo_mes_cliente(integer, integer, uuid, uuid),
   public.expirar_pacotes_vencidos(), public.sincronizar_status_pacote(),
   public.appointments_validar(), public.appointments_movimentar_creditos(),
   public.vincular_agendamentos_ao_pacote(uuid), public.desbloquear_dia(uuid, date, uuid)
@@ -2125,10 +2680,13 @@ grant execute on function
   public.estornar_lancamento(uuid, text),
   public.historico_servicos(uuid, integer),
   public.horarios_disponiveis(uuid, date, date, uuid),
-  public.agendar_horario(uuid, timestamptz, uuid, text, uuid, text),
+  public.agendar_horario(uuid, timestamptz, uuid, text, uuid, text, integer),
   public.cancelar_agendamento(uuid),
-  public.finalizar_agendamento(uuid, public.status_agendamento),
-  public.painel_financeiro(date, date), public.valores_pacotes(uuid), public.observacoes_agendamentos(uuid[])
+  public.finalizar_agendamento(uuid, public.status_agendamento, integer, public.forma_pagamento),
+  public.valores_agendamentos_abertos(uuid[]), public.remover_servico(uuid),
+  public.painel_financeiro(date, date), public.valores_pacotes(uuid), public.observacoes_agendamentos(uuid[]),
+  public.caixa_extrato(date, date), public.caixa_resumo(date, date), public.desempenho_cadeiras(date, date),
+  public.resumo_mes_agenda(integer, integer, uuid), public.resumo_mes_cliente(integer, integer, uuid, uuid)
   to authenticated;
 grant execute on function public.desbloquear_dia(uuid, date, uuid) to authenticated;
 grant execute on function public.expirar_pacotes_vencidos() to service_role;

@@ -40,7 +40,7 @@ Legenda: ✅ concluído · 🔄 em andamento · ⏳ pendente · ❓ decisão em 
 - ✅ Validação: `typecheck`, `lint`, `next build`; schema + seed + patch testados em PGlite (banco novo **e** atualização do banco da Fase 1)
   com cenários de modelo, migração, idempotência, reserva, conclusão automática, estorno e permissões
 - ✅ Agendar `expirar_pacotes_vencidos()` com pg_cron (Fase 4; exige a extensão habilitada)
-- ⏳ CRUD de serviços (admin)
+- ✅ CRUD de serviços (admin) — ver "Ajustes pós-apresentação" (16/12/2026)
 
 ## Fase 3 — Agendamento online (✅ concluída em 12/12/2026)
 - ✅ Banco (`patches/2026-12-12_agenda-online.sql`, espelhado no `schema.sql`; rodar **depois** do patch de pacotes):
@@ -159,7 +159,70 @@ Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) o
   transições proibidas e limite de 60
 - ⏳ Aplicar o patch no Supabase real e testar o planner no notebook e no celular
 
+## Ajustes pós-apresentação ao proprietário (✅ concluído em 16/12/2026)
+- ✅ Banco (`patches/2026-12-16_servicos-caixa-cadeiras-calendario.sql`, espelhado no `schema.sql`; rodar **depois** do patch de 13/12 e **antes** do deploy do código):
+  - `remover_servico` (admin): **exclui** se o serviço nunca foi usado (modelos, pacotes vendidos, agendamentos, histórico); senão **desativa** (`ativo = false`).
+    `vender_pacote` por modelo passa a ignorar serviços desativados
+  - `appointments`: `preco_tabela_centavos` (preço do dia), `valor_centavos` (valor combinado), `valor_cobrado_centavos` e `forma_pagamento`
+    (na conclusão). CHECK `appointments_cobranca_ck`: pacote sem valores; cobrança só em avulso concluído. Colunas **fora** do GRANT por coluna.
+    Backfill: avulsos antigos recebem tabela = valor congelado; concluídos antigos, cobrado = valor congelado
+  - `agendar_horario(..., p_valor_centavos)`: equipe ajusta o valor do avulso (cliente recebe 42501); ignorado se virar pacote
+  - `finalizar_agendamento(..., p_valor_cobrado_centavos, p_forma_pagamento)`: avulso grava o cobrado (padrão = combinado) e a forma;
+    pacote recusa valor/forma (crédito é consumido). Assinaturas antigas removidas (`drop function`)
+  - `valores_agendamentos_abertos(ids)` (equipe): valor combinado **só de avulsos em aberto** — pré-preenche a conclusão sem expor receita
+  - `caixa_extrato` / `caixa_resumo` (**só admin**, até 366 dias): regime de caixa = avulsos concluídos (valor cobrado, data do atendimento)
+    + pacotes pela `data_pagamento`. Crédito de pacote consumido **não** é entrada. `painel_financeiro` passa a usar o valor cobrado
+  - `desempenho_cadeiras` (**só admin**): minutos de cadeira (concluídos de pacote e avulso + baixas rápidas não estornadas) x capacidade
+    (expediente de cada dia, sem almoço, descontando folgas/bloqueios/feriados via `tstzmultirange`), total, pacote x avulso e por serviço
+  - `resumo_mes_agenda(ano, mês, barbeiro?)` (equipe): status do dia — `bloqueado` (feriado, folga total, sem expediente),
+    `lotado` (expediente sem horário livre) ou `livre`, na grade do serviço mais curto; dias passados sem a regra do "agora"
+- ✅ `/admin/servicos` (leitura para a equipe; escrita só admin): lista com preço/duração e switch ativo, `/novo` e `/[id]` (nome, preço avulso,
+  duração com atalhos 30/45/60/90, ativo/inativo), uso do serviço e botão **Excluir/Desativar** com explicação do histórico preservado.
+  Links no Painel e em Pacotes. Agendamento, construtor de pacotes e grade leem `services` ao vivo (duração nova vale na hora)
+- ✅ Avulso: `/admin/agenda/novo` mostra **Valor do atendimento** pré-preenchido com a tabela (editável); **Concluir atendimento** de avulso
+  abre valor cobrado (pré-preenchido com o combinado, mostra o desconto) + **Pix / Dinheiro / Crédito / Débito**; pacote continua em 1 toque
+- ✅ `/admin/financeiro` (aba na barra **só para admin**; a página redireciona o barbeiro e as RPCs recusam):
+  período **Dia (hoje, padrão) / Semana / Mês**, setas e data específica; aba **Caixa** — cards Total de entradas, Avulsos (com descontos),
+  Pacotes pagos e Ticket médio, barras por forma de pagamento, extrato cronológico (Avulso x Venda de pacote, cliente, profissional,
+  forma, valor e preço de tabela riscado quando houve desconto); aba **Desempenho por cadeira** — ocupação "6h 30min / 9h 00min — 72%"
+  na cor fixa do barbeiro, atendimentos, pacote x avulso e quebra por serviço
+- ✅ `/admin/agenda`: **mini-calendário** do mês na lateral (md+) e recolhível no topo (celular), setas de mês e "Hoje", cores
+  branco (livre) / laranja (lotado) / vermelho (bloqueado) com legenda e dica por dia; respeita o filtro de barbeiro; clicar leva o planner à data
+- ✅ Logotipo oficial: `design/logotipo-velho-barba.ai` (PDF compatível, fora do `public/`) → versão branca recortada em
+  `public/logo-velho-barba.svg` (login, cadastro, convite, cabeçalhos) e `scripts/icon.svg` (fundo zinc-950) → `npm run icons`
+  regenerou favicon, apple-touch e ícones do manifest. Service Worker v2 (descarta os ícones antigos em cache)
+- ✅ Validação: `typecheck`, `lint`, `next build`; SQL testado em PGlite (banco novo com schema/patch reexecutados e atualização de um
+  banco de 13/12) com 78 cenários: exclusão x desativação, grade com duração nova, venda por modelo com serviço inativo, valor combinado,
+  desconto e forma na conclusão, pacote fora do caixa (mas dentro da cadeira), caixa por forma/ordem/período, RLS financeiro
+  (barbeiro, cliente e anon barrados; colunas novas ilegíveis), capacidade com almoço/bloqueio/feriado, mini-calendário
+  (feriado, domingo, lotado por barbeiro e no "Todos", folga, cancelamento)
+- ⏳ Aplicar o patch no Supabase real e testar no celular (conclusão de avulso, financeiro, mini-calendário, ícone instalado)
+
+## Calendário mensal no agendamento (✅ concluído em 16/12/2026)
+- ✅ RPC `resumo_mes_cliente(ano, mês, serviço, barbeiro?)` (`authenticated`, security definer): devolve **só** `(data, status)` —
+  `disponivel` / `lotado` / `bloqueado` — na mesma grade de `horarios_disponiveis` (duração do serviço, expediente, almoço,
+  bloqueios/feriados, agendamentos em aberto, antecedência de 30 min para cliente). Dia passado e fora da janela de 365 dias = `bloqueado`.
+  Sem contagens, nomes ou motivo do bloqueio. Recusa anon, perfil inativo, mês inválido e serviço inexistente/inativo
+- ✅ Passo 3 "Quando?" do assistente (`/app/agendar` e também `/admin/agenda/novo`, que usa o mesmo componente): a faixa de 14 dias +
+  seletor de data virou **calendário mensal** (`components/agenda/calendario-agendamento.tsx`, padrão visual do mini-calendário da agenda):
+  setas `< >` limitadas ao mês atual e ao último mês da janela; dia disponível em branco (âmbar quando selecionado), lotado em laranja e
+  bloqueado em vermelho (desabilitados), passado/fora da janela apagado; legenda Disponível / Lotado / Bloqueado.
+  Abre no **primeiro dia disponível** do mês (sem mês na URL e mês atual sem vaga, avança até 2 meses) com os horários logo abaixo.
+  Estado na URL: `?mes=AAAA-MM&data=AAAA-MM-DD` (parâmetro `de` e `DIAS_POR_JANELA` removidos)
+- ✅ Validação: `typecheck`, `lint`, `next build`; SQL em PGlite (31 cenários): banco novo com schema/patch reexecutados e atualização do
+  banco do último commit; coerência `disponivel` ⇔ `horarios_disponiveis` (mês atual e próximo, 3 serviços, Rafael/Diego/Sem preferência,
+  cliente e equipe); ontem, Natal, Ano-novo, domingo, segunda (Rafael fechado x Diego aberto), folga só de um barbeiro, bloqueio geral e
+  parcial, dia 366, lotado por barbeiro e no "Sem preferência", cancelamento reabrindo o dia, serviço de 2h, segurança
+- ✅ `patches/2026-12-16_servicos-caixa-cadeiras-calendario.sql` estava corrompido (só a palavra "faça") e foi **recriado a partir do
+  `schema.sql`**. Conferido em PGlite: banco do commit `8d7ccd9` + este patch (2x) + o do calendário (2x) fica idêntico a um banco novo
+  pelo `schema.sql` (funções, colunas, constraints, triggers, comentários e GRANTs de tabela/coluna/execução) e o backfill funciona
+- ⏳ Aplicar no Supabase real, nesta ordem: `2026-12-16_servicos-caixa-cadeiras-calendario.sql` → `2026-12-16_calendario-agendamento-cliente.sql`; testar no celular
+
 ## Decisões em aberto ❓
+- ❓ Avulso entra no caixa pela **data do atendimento** (concluir no dia seguinte não muda o dia da entrada). Ok, ou usar a data da conclusão?
+- ❓ Avulso concluído **sem forma de pagamento** (só por chamada direta à RPC; o app exige) aparece como "Não informada" no caixa.
+- ❓ Capacidade da cadeira usa o **expediente atual** (mudar o expediente recalcula períodos passados). Guardar histórico de expediente?
+- ❓ Mini-calendário usa a grade do **serviço mais curto**: dia "livre" pode não ter espaço para um serviço mais longo.
 - ❓ **Falta (`nao_compareceu`) consome crédito?** Hoje a reserva é **liberada** (crédito volta). Mudar em `appointments_movimentar_creditos` se a barbearia preferir cobrar.
 - ❓ Antecedência mínima para agendar: adotado 30 min (cancelar: 2 h, conforme pedido). Confirmar com a barbearia.
 - ❓ Notificar o barbeiro quando um cliente agenda/cancela (push/WhatsApp automático).
@@ -183,4 +246,6 @@ Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) o
 | 12/12/2026 | `patches/2026-12-12_pacotes-creditos-migracao.sql`: `package_usage_logs.request_id`/`estorno_de`, INSERT direto em logs revogado, `vender_pacote` (vencimento explícito, sem prazo, `p_usados`), RPCs `salvar_modelo_pacote`, `registrar_atendimento`, `estornar_lancamento`, `historico_servicos` |
 | 12/12/2026 | `patches/2026-12-12_agenda-online.sql`: tabelas `barber_hours` e `schedule_blocks` (RLS + GRANTs), `appointments.criado_por/status_alterado_por/status_alterado_em`, `listar_barbeiros` com `atende`, RPCs `horarios_disponiveis`, `agendar_horario`, `cancelar_agendamento`, `finalizar_agendamento`, expediente padrão para a equipe |
 | 12/12/2026 | `patches/2026-12-12_painel-rls-revisao.sql`: `appointments.valor_centavos` (+ backfill), RPCs `painel_financeiro`, `valores_pacotes`, `observacoes_agendamentos`; escrita direta revogada em pacotes/créditos/agendamentos/histórico (policies de escrita removidas); privilégio por coluna escondendo valores e observações internas; job `pg_cron` de expiração |
+| 16/12/2026 | `patches/2026-12-16_servicos-caixa-cadeiras-calendario.sql`: colunas `appointments.preco_tabela_centavos/valor_cobrado_centavos/forma_pagamento` (+ CHECK, backfill, fora do GRANT), `appointments_validar`, `agendar_horario` (+`p_valor_centavos`), `finalizar_agendamento` (+valor/forma), `vender_pacote` (ignora serviço inativo), `painel_financeiro` (valor cobrado), RPCs `remover_servico`, `valores_agendamentos_abertos`, `caixa_extrato`, `caixa_resumo`, `desempenho_cadeiras`, `resumo_mes_agenda` |
 | 13/12/2026 | `patches/2026-12-13_ano-todo-renovacao-feriados.sql`: horizonte 365 dias, limite 60 por cliente, avulso quando não há crédito válido, `vender_pacote` + `vincular_agendamentos_ao_pacote` (abatimento automático), transição avulso → pacote nos triggers de `appointments`, tabela `feriados_nacionais_carga` (RLS + GRANT) e carga dos feriados 2026–2028, RPC `desbloquear_dia` |
+| 16/12/2026 | `patches/2026-12-16_calendario-agendamento-cliente.sql`: RPC `resumo_mes_cliente(ano, mês, serviço, barbeiro?)` → `(data, status)` para o calendário do agendamento (execute só para `authenticated`) |

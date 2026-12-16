@@ -210,8 +210,14 @@ export type Database = {
           criado_por: string | null
           status_alterado_por: string | null
           status_alterado_em: Timestamp | null
-          /** Não legível pela API (privilégio por coluna) — use painel_financeiro. */
+          /** Não legível pela API (privilégio por coluna) — use caixa_extrato / valores_agendamentos_abertos. */
           valor_centavos: number | null
+          /** Não legível pela API — preço de tabela congelado no agendamento do avulso. */
+          preco_tabela_centavos: number | null
+          /** Não legível pela API — valor efetivamente cobrado na conclusão do avulso. */
+          valor_cobrado_centavos: number | null
+          /** Não legível pela API — forma de pagamento informada na conclusão do avulso. */
+          forma_pagamento: Database['public']['Enums']['forma_pagamento'] | null
         }
         Insert: {
           id?: string
@@ -229,6 +235,9 @@ export type Database = {
           status_alterado_por?: string | null
           status_alterado_em?: Timestamp | null
           valor_centavos?: number | null
+          preco_tabela_centavos?: number | null
+          valor_cobrado_centavos?: number | null
+          forma_pagamento?: Database['public']['Enums']['forma_pagamento'] | null
         }
         Update: Partial<Database['public']['Tables']['appointments']['Insert']>
         Relationships: [
@@ -464,6 +473,8 @@ export type Database = {
           p_modo?: 'auto' | 'pacote' | 'avulso'
           p_client_id?: string | null
           p_observacao?: string | null
+          /** só equipe: valor combinado do avulso (nulo = preço de tabela) */
+          p_valor_centavos?: number | null
         }
         Returns: string
       }
@@ -474,8 +485,72 @@ export type Database = {
         Returns: undefined
       }
       finalizar_agendamento: {
-        Args: { p_appointment_id: string; p_status: Database['public']['Enums']['status_agendamento'] }
+        Args: {
+          p_appointment_id: string
+          p_status: Database['public']['Enums']['status_agendamento']
+          /** só avulso concluído (nulo = valor combinado) */
+          p_valor_cobrado_centavos?: number | null
+          p_forma_pagamento?: Database['public']['Enums']['forma_pagamento'] | null
+        }
         Returns: undefined
+      }
+      valores_agendamentos_abertos: {
+        Args: { p_ids: string[] }
+        Returns: { id: string; valor_centavos: number; preco_tabela_centavos: number }[]
+      }
+      remover_servico: { Args: { p_service_id: string }; Returns: 'excluido' | 'desativado' }
+      caixa_extrato: {
+        Args: { p_inicio: DateString; p_fim: DateString }
+        Returns: {
+          id: string
+          origem: 'avulso' | 'pacote'
+          data: DateString
+          momento: Timestamp
+          cliente: string
+          descricao: string
+          profissional: string | null
+          forma_pagamento: Database['public']['Enums']['forma_pagamento'] | null
+          valor_centavos: number
+          valor_tabela_centavos: number | null
+        }[]
+      }
+      caixa_resumo: {
+        Args: { p_inicio: DateString; p_fim: DateString }
+        Returns: {
+          origem: 'avulso' | 'pacote'
+          forma_pagamento: Database['public']['Enums']['forma_pagamento'] | null
+          quantidade: number
+          total_centavos: number
+          total_tabela_centavos: number
+        }[]
+      }
+      desempenho_cadeiras: {
+        Args: { p_inicio: DateString; p_fim: DateString }
+        Returns: {
+          barber_id: string
+          nome: string
+          minutos_trabalhados: number
+          minutos_capacidade: number
+          atendimentos: number
+          pacote: number
+          avulso: number
+          por_servico: { servico: string; quantidade: number; pacote: number; avulso: number }[]
+        }[]
+      }
+      resumo_mes_agenda: {
+        Args: { p_ano: number; p_mes: number; p_barber_id?: string | null }
+        Returns: {
+          data: DateString
+          status: 'bloqueado' | 'lotado' | 'livre'
+          horarios_livres: number
+          agendamentos: number
+          motivo: string | null
+        }[]
+      }
+      resumo_mes_cliente: {
+        /** p_barber_id nulo = sem preferência */
+        Args: { p_ano: number; p_mes: number; p_service_id: string; p_barber_id?: string | null }
+        Returns: { data: DateString; status: 'disponivel' | 'lotado' | 'bloqueado' }[]
       }
       expirar_pacotes_vencidos: { Args: never; Returns: number }
       painel_financeiro: {
@@ -518,3 +593,6 @@ export type StatusAgendamento = Enums<'status_agendamento'>
 export type TipoAgendamento = Enums<'tipo_agendamento'>
 export type HorarioLivre = PublicSchema['Functions']['horarios_disponiveis']['Returns'][number]
 export type ItemHistorico = PublicSchema['Functions']['historico_servicos']['Returns'][number]
+export type EntradaCaixa = PublicSchema['Functions']['caixa_extrato']['Returns'][number]
+export type DiaResumoAgenda = PublicSchema['Functions']['resumo_mes_agenda']['Returns'][number]
+export type DiaCalendarioCliente = PublicSchema['Functions']['resumo_mes_cliente']['Returns'][number]

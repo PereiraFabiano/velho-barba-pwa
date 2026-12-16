@@ -5,6 +5,7 @@ import { agendarAction } from '@/lib/actions/agenda'
 import type { FormState } from '@/lib/validation/auth'
 import { Aviso, BotaoEnviar } from '@/components/ui/form'
 import { classeInput } from '@/components/admin/controles'
+import { centavosParaReais, formatarMoeda } from '@/lib/format'
 
 export type OpcaoPagamento = { modo: 'pacote' | 'avulso'; titulo: string; descricao: string }
 
@@ -16,6 +17,7 @@ export function ConfirmarAgendamento({
   clientId,
   opcoes,
   equipe,
+  precoAvulsoCentavos,
 }: {
   serviceId: string
   inicio: string
@@ -24,6 +26,8 @@ export function ConfirmarAgendamento({
   clientId?: string
   opcoes: OpcaoPagamento[]
   equipe: boolean
+  /** Preço de tabela do avulso: a equipe pode ajustar o valor combinado (desconto). */
+  precoAvulsoCentavos: number
 }) {
   const [estado, acao] = useActionState<FormState, FormData>(agendarAction, {})
   const [modo, setModo] = useState(opcoes[0]?.modo ?? 'avulso')
@@ -65,6 +69,28 @@ export function ConfirmarAgendamento({
           )
         })}
       </fieldset>
+
+      {equipe && modo === 'avulso' && (
+        <div className="space-y-1.5">
+          <label htmlFor="valor" className="block text-sm font-medium text-zinc-300">
+            Valor do atendimento (R$)
+          </label>
+          <input
+            id="valor"
+            name="valor"
+            inputMode="decimal"
+            autoComplete="off"
+            defaultValue={centavosParaReais(precoAvulsoCentavos)}
+            aria-describedby="valor-dica"
+            className={classeInput}
+          />
+          <p id="valor-dica" className="text-xs text-zinc-500">
+            Tabela: {formatarMoeda(precoAvulsoCentavos)}. Altere para combinar um desconto — o preço do serviço não muda.
+            O valor ainda pode ser ajustado ao concluir.
+          </p>
+          {estado.erros?.valor && <p className="text-sm text-red-400">{estado.erros.valor[0]}</p>}
+        </div>
+      )}
 
       {equipe && (
         <div className="space-y-1.5">
