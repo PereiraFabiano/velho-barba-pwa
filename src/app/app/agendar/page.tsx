@@ -33,10 +33,10 @@ async function Agendar({ searchParams }: Pick<PageProps<'/app/agendar'>, 'search
     return (
       <div className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 text-sm text-zinc-400">
         <p>
-          Você já tem {futuros.length} horários marcados. Para agendar outro, cancele um deles na tela inicial ou fale
-          com a barbearia.
+          Você já tem {futuros.length} horários marcados. Para agendar outro, cancele um deles em Agendamentos futuros
+          ou fale com a barbearia.
         </p>
-        <Link href="/app" className="inline-block font-medium text-amber-400 underline">
+        <Link href="/app/horarios" className="inline-block font-medium text-amber-400 underline">
           Ver meus horários
         </Link>
       </div>

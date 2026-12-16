@@ -218,6 +218,19 @@ Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) o
   pelo `schema.sql` (funções, colunas, constraints, triggers, comentários e GRANTs de tabela/coluna/execução) e o backfill funciona
 - ⏳ Aplicar no Supabase real, nesta ordem: `2026-12-16_servicos-caixa-cadeiras-calendario.sql` → `2026-12-16_calendario-agendamento-cliente.sql`; testar no celular
 
+## Tela inicial do cliente simplificada (✅ concluído em 16/12/2026)
+- ✅ `/app` virou um **hub**: botão **Agendar horário** em destaque logo abaixo do cabeçalho (some ao atingir o limite de
+  `MAX_AGENDAMENTOS_CLIENTE`, com aviso) + 3 atalhos com ícone grande (`components/cliente/botao-agendar.tsx`, `Atalho` em `app/app/page.tsx`):
+  **Agendamentos futuros** (badge com a quantidade + "N marcados · próximo: amanhã às 09:00"), **Meu(s) pacote(s)**
+  ("1 ativo · 2 créditos disponíveis" ou "Nenhum pacote ativo · ver serviços avulsos") e **Histórico**. A home só consulta
+  pacotes e próximos horários (histórico e barbeiros saíram dela)
+- ✅ Telas dedicadas com `< Início`: `/app/horarios` (lista com cancelamento, 10 visíveis + "Ver todos", atalho discreto "Agendar"),
+  `/app/pacotes` (cards com barras de créditos, ou serviços avulsos quando não há pacote ativo) e `/app/historico` (`ListaHistorico`)
+- ✅ `/app/agendar` no limite de horários aponta para `/app/horarios`; o redirect após agendar continua em `/app?aviso=agendado`
+- ✅ Passo 3 ("Quando?"): calendário limitado a `max-w-sm` e centralizado no celular; a partir de `md` fica numa coluna de 20rem
+  (fixa ao rolar) **ao lado** dos horários
+- ✅ Sem mudança no banco. Validação: `typecheck`, `lint`, `next build`
+
 ## Decisões em aberto ❓
 - ❓ Avulso entra no caixa pela **data do atendimento** (concluir no dia seguinte não muda o dia da entrada). Ok, ou usar a data da conclusão?
 - ❓ Avulso concluído **sem forma de pagamento** (só por chamada direta à RPC; o app exige) aparece como "Não informada" no caixa.

@@ -295,73 +295,78 @@ export async function AssistenteAgendamento({
           </Aviso>
         )}
         <Passo numero={3} titulo="Quando?">
-          <div className="space-y-4">
-            <CalendarioAgendamento
-              mes={mes}
-              dias={diasMes}
-              selecionado={diaSel}
-              hoje={hoje}
-              ultimoDia={ultimoDia}
-              linkDia={(d) => link({ mes, data: d, inicio: undefined, com: undefined, hora: undefined })}
-              linkMes={(m) => link({ mes: m, data: undefined, inicio: undefined, com: undefined, hora: undefined })}
-            />
-            {avisoLimite}
-            {!diaSel ? (
-              <Vazio>
-                Nenhum horário livre em {formatarMesAno(`${mes}-01`)}
-                {qualquer ? '' : ' com este barbeiro'}.
-                {proximoMes && (
-                  <>
-                    {' '}
-                    <Link
-                      href={link({ mes: proximoMes, data: undefined, inicio: undefined, com: undefined, hora: undefined })}
-                      scroll={false}
-                      className="text-amber-400 underline"
-                    >
-                      Ver o próximo mês
-                    </Link>
-                  </>
-                )}
-                {!qualquer && atendem.length > 1 && (
-                  <>
-                    {' '}
-                    <Link
-                      href={link({ barbeiro: 'qualquer', inicio: undefined, com: undefined, hora: undefined })}
-                      className="text-amber-400 underline"
-                    >
-                      Ver horários de qualquer barbeiro
-                    </Link>
-                  </>
-                )}
-              </Vazio>
-            ) : (
-              <div>
-                <p className="mb-2 text-sm text-zinc-400 first-letter:uppercase">{formatarDataAmigavel(diaSel, hoje)}</p>
-                {slotsDia.length ? (
-                  <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4" aria-label="Horários livres">
-                    {slotsDia.map((s) => (
-                      <li key={s.inicio}>
-                        <Link
-                          href={link({ mes, data: diaSel, inicio: s.inicio, com: undefined, hora: undefined })}
-                          className="flex flex-col items-center rounded-xl border border-zinc-800 bg-zinc-900 py-3 font-semibold tabular-nums transition hover:border-amber-500/60 active:scale-95"
-                        >
-                          {formatarHora(s.inicio)}
-                          {qualquer && (
-                            <span className="text-[10px] font-normal text-zinc-500">
-                              {s.barbeiros.length > 1
-                                ? `${s.barbeiros.length} livres`
-                                : primeiroNome(nomeBarbeiro(s.barbeiros[0]))}
-                            </span>
-                          )}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <Vazio>Os horários deste dia acabaram de ser ocupados. Escolha outro dia.</Vazio>
-                )}
+            {/* Calendário com largura limitada; a partir de md fica ao lado dos horários (tudo visível sem rolar) */}
+            <div className="grid gap-4 md:grid-cols-[20rem_minmax(0,1fr)] md:items-start">
+              <div className="mx-auto w-full max-w-sm md:sticky md:top-4">
+              <CalendarioAgendamento
+                mes={mes}
+                dias={diasMes}
+                selecionado={diaSel}
+                hoje={hoje}
+                ultimoDia={ultimoDia}
+                linkDia={(d) => link({ mes, data: d, inicio: undefined, com: undefined, hora: undefined })}
+                linkMes={(m) => link({ mes: m, data: undefined, inicio: undefined, com: undefined, hora: undefined })}
+              />
               </div>
-            )}
+              <div className="min-w-0 space-y-4">
+              {avisoLimite}
+              {!diaSel ? (
+                <Vazio>
+                  Nenhum horário livre em {formatarMesAno(`${mes}-01`)}
+                  {qualquer ? '' : ' com este barbeiro'}.
+                  {proximoMes && (
+                    <>
+                      {' '}
+                      <Link
+                        href={link({ mes: proximoMes, data: undefined, inicio: undefined, com: undefined, hora: undefined })}
+                        scroll={false}
+                        className="text-amber-400 underline"
+                      >
+                        Ver o próximo mês
+                      </Link>
+                    </>
+                  )}
+                  {!qualquer && atendem.length > 1 && (
+                    <>
+                      {' '}
+                      <Link
+                        href={link({ barbeiro: 'qualquer', inicio: undefined, com: undefined, hora: undefined })}
+                        className="text-amber-400 underline"
+                      >
+                        Ver horários de qualquer barbeiro
+                      </Link>
+                    </>
+                  )}
+                </Vazio>
+              ) : (
+                <div>
+                  <p className="mb-2 text-sm text-zinc-400 first-letter:uppercase">{formatarDataAmigavel(diaSel, hoje)}</p>
+                  {slotsDia.length ? (
+                    <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4" aria-label="Horários livres">
+                      {slotsDia.map((s) => (
+                        <li key={s.inicio}>
+                          <Link
+                            href={link({ mes, data: diaSel, inicio: s.inicio, com: undefined, hora: undefined })}
+                            className="flex flex-col items-center rounded-xl border border-zinc-800 bg-zinc-900 py-3 font-semibold tabular-nums transition hover:border-amber-500/60 active:scale-95"
+                          >
+                            {formatarHora(s.inicio)}
+                            {qualquer && (
+                              <span className="text-[10px] font-normal text-zinc-500">
+                                {s.barbeiros.length > 1
+                                  ? `${s.barbeiros.length} livres`
+                                  : primeiroNome(nomeBarbeiro(s.barbeiros[0]))}
+                              </span>
+                            )}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <Vazio>Os horários deste dia acabaram de ser ocupados. Escolha outro dia.</Vazio>
+                  )}
+                </div>
+              )}
+              </div>
           </div>
         </Passo>
       </div>
