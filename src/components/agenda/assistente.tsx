@@ -8,8 +8,8 @@ import {
   pacotesDoCliente,
   resumoMesCliente,
   servicosAtivos,
-  type PacoteCliente,
 } from '@/lib/dados'
+import { creditosDoServico, limiteDosCreditos, pacotesAgendaveis } from '@/lib/creditos-agendamento'
 import { DIAS_VISIVEIS_AGENDA, agruparHorarios, dataDaUrl, type SlotLivre } from '@/lib/agenda'
 import {
   dataSP,
@@ -21,7 +21,6 @@ import {
   primeiroNome,
   somarDias,
 } from '@/lib/format'
-import { disponivel } from '@/components/ui/creditos'
 import { Aviso } from '@/components/ui/form'
 import { ConfirmarAgendamento, type OpcaoPagamento } from '@/components/agenda/confirmar-agendamento'
 import { somarMes } from '@/components/agenda/calendario-agendamento'
@@ -57,33 +56,10 @@ export function lerParamsAssistente(sp: Record<string, string | string[] | undef
 
 type Slot = SlotLivre
 
-type CreditoServico = { pacote: PacoteCliente; livres: number }
-
-/** Créditos livres do cliente para um serviço (pacotes ativos e ainda no prazo hoje). */
-function creditosDoServico(pacotes: PacoteCliente[], serviceId: string, hoje: string): CreditoServico[] {
-  return pacotes
-    .filter((p) => p.status === 'ativo' && (!p.data_vencimento || p.data_vencimento >= hoje))
-    .map((p) => {
-      const c = p.creditos.find((c) => c.service_id === serviceId)
-      return { pacote: p, livres: c ? disponivel(c) : 0 }
-    })
-    .filter((c) => c.livres > 0)
-    .sort((a, b) => (a.pacote.data_vencimento ?? '9999').localeCompare(b.pacote.data_vencimento ?? '9999'))
-}
-
-/** Última data em que algum crédito ainda vale (null = algum pacote sem prazo). */
-function limiteDosCreditos(creditos: CreditoServico[]): string | null {
-  if (creditos.some((c) => !c.pacote.data_vencimento)) return null
-  return creditos.reduce<string | null>((max, c) => {
-    const v = c.pacote.data_vencimento!
-    return !max || v > max ? v : max
-  }, null)
-}
-
 /**
  * Fluxo de agendamento guiado pela URL (funciona com o botão Voltar e sem estado no client):
  * serviço → profissional → data/horário → (desempate entre barbeiros) → confirmação.
- * Usado pelo cliente (/app/agendar) e pela equipe (/admin/agenda/novo).
+ * Usado pela equipe (/admin/agenda/novo); o cliente usa o assistente no navegador (components/cliente/agendar-cliente.tsx).
  */
 export async function AssistenteAgendamento({
   base,
@@ -100,12 +76,13 @@ export async function AssistenteAgendamento({
   params: ParamsAssistente
 }) {
   const supabase = await createClient()
-  const [servicos, pacotes, barbeiros] = await Promise.all([
+  const [servicos, todosPacotes, barbeiros] = await Promise.all([
     servicosAtivos(supabase),
     pacotesDoCliente(supabase, clienteId),
     listarBarbeiros(supabase),
   ])
   const hoje = hojeSP()
+  const pacotes = pacotesAgendaveis(todosPacotes, hoje)
   const atendem = barbeiros.filter((b) => b.atende)
   const nomeBarbeiro = (id: string) => barbeiros.find((b) => b.id === id)?.nome_completo ?? 'Barbeiro'
 
@@ -127,7 +104,7 @@ export async function AssistenteAgendamento({
         {servicos.length ? (
           <ul className="space-y-2">
             {servicos.map((s) => {
-              const creditos = creditosDoServico(pacotes, s.id, hoje)
+              const creditos = creditosDoServico(pacotes, s.id)
               const restam = creditos.reduce((n, c) => n + c.livres, 0)
               return (
                 <li key={s.id}>
@@ -163,7 +140,7 @@ export async function AssistenteAgendamento({
     )
   }
 
-  const creditos = creditosDoServico(pacotes, servico.id, hoje)
+  const creditos = creditosDoServico(pacotes, servico.id)
   const restam = creditos.reduce((n, c) => n + c.livres, 0)
   // Datas depois do vencimento continuam liberadas: entram como avulso (e são abatidas se renovar antes).
   const limitePacote = restam > 0 ? limiteDosCreditos(creditos) : null

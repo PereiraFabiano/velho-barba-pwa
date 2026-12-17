@@ -1,5 +1,5 @@
 import { Suspense, type ReactNode } from 'react'
-import { Cabecalho } from '@/components/cabecalho'
+import { CabecalhoCliente } from '@/components/cliente/cabecalho-cliente'
 import { Carregando } from '@/components/ui/carregando'
 import { requireRole } from '@/lib/auth'
 import { InstalarApp } from '@/components/instalar-app'
@@ -18,7 +18,7 @@ async function AreaCliente({ children }: { children: ReactNode }) {
   const profile = await requireRole(['client'])
   return (
     <>
-      <Cabecalho nome={profile.nome_completo} subtitulo="Área do cliente" />
+      <CabecalhoCliente nome={profile.nome_completo} />
       <main className="mx-auto max-w-3xl px-5 pt-6 pb-36">{children}</main>
       <InstalarApp />
     </>

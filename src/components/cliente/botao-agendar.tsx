@@ -17,6 +17,8 @@ export function BotaoAgendar({ variante = 'destaque' }: { variante?: 'destaque' 
   return (
     <Link
       href="/app/agendar"
+      // Traz a tela de agendamento (com serviços, barbeiros e créditos) antes do toque: abre na hora
+      prefetch={true}
       className="flex items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 py-4 text-lg font-semibold text-zinc-950 shadow-lg shadow-amber-500/10 transition hover:bg-amber-400 active:scale-[0.99]"
     >
       <CalendarPlus className="size-6" aria-hidden />

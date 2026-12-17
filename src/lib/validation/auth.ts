@@ -58,6 +58,12 @@ export const conviteCadastroSchema = z
     path: ['confirmar_senha'],
   })
 
+/** "Meu cadastro" do cliente: só nome e telefone (e-mail é o login, não muda por aqui). */
+export const meuCadastroSchema = z.object({
+  nome_completo: nomeCompleto,
+  telefone: telefoneSchema,
+})
+
 export const conviteTokenSchema = z.string().trim().min(16).max(128)
 
 /** Estado retornado pelas Server Actions de formulário. */

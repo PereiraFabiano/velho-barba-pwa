@@ -1,7 +1,7 @@
 'use server'
 
 import { redirect } from 'next/navigation'
-import { refresh } from 'next/cache'
+import { refresh, revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { exigirPerfil, isStaff } from '@/lib/auth'
 import { instanteSP } from '@/lib/agenda'
@@ -55,6 +55,8 @@ export async function agendarAction(_prev: FormState, formData: FormData): Promi
   if (error) return { mensagem: mensagemRpc(error, 'agendar_horario') }
 
   if (equipe) redirect(`/admin/agenda?data=${dataSP(d.inicio)}&barbeiro=todos&aviso=agendado`)
+  // Limpa o cache do roteador: o assistente (/app/agendar) guarda créditos por até 60 s ('use cache: private')
+  revalidatePath('/app', 'layout')
   redirect('/app?aviso=agendado')
 }
 
@@ -66,6 +68,8 @@ export async function cancelarAgendamentoAction(input: { id: string }): Promise<
   const { error } = await supabase.rpc('cancelar_agendamento', { p_appointment_id: parsed.data.id })
   if (error) return { ok: false, mensagem: mensagemRpc(error, 'cancelar_agendamento') }
 
+  // O crédito voltou: o assistente do cliente (/app/agendar, cache do roteador) precisa ver o saldo novo
+  revalidatePath('/app', 'layout')
   refresh()
   return { ok: true }
 }

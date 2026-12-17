@@ -261,6 +261,34 @@ Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) o
 - ✅ Sem mudança no banco. Validação: `typecheck`, `lint`, `next build`; smoke test do build (`/` e áreas logadas → `/login`, manifest com `start_url: '/'`)
 - ⏳ Testar no celular: sessão após fechar/reabrir o app, troca de dias no agendamento e no planner
 
+## Testes no iPhone: agendamento instantâneo e menu do cliente (✅ concluído em 16/12/2026)
+- ✅ **Cabeçalho do cliente** (`components/cliente/cabecalho-cliente.tsx`; o admin segue com `components/cabecalho.tsx`):
+  - Sem botão "Sair" exposto (evita logout sem querer). Sem "Fechar": PWA no iOS/Android não fecha a janela por JS
+  - `Olá, Nome ▾` é um botão que abre um menu cascata: **Meu cadastro** e **Sair da conta** (fecha ao tocar fora/Esc)
+  - Sair pede confirmação num `<dialog>` modal ("Deseja efetuar o logout? ...") com **Cancelar** (destaque, foco inicial) e
+    **Sim, sair da conta** (POST em `/auth/sair`); tocar no fundo também cancela
+  - Logo clicável → `/app`
+- ✅ **`/app/cadastro` (Meu cadastro)**: nome e celular editáveis, e-mail só leitura (é o login). Server Action
+  `atualizarMeuCadastroAction` (`lib/actions/perfil.ts`, Zod `meuCadastroSchema`) faz `update` direto em `profiles`:
+  **o RLS já permitia** (`profiles_update`: `auth_user_id = auth.uid()` + GRANT de UPDATE; o trigger `profiles_guard` impede
+  mudar role/vínculo/convite/ativo) — **sem mudança no banco**. Atualização sem linha afetada é logada, não vira "sucesso"
+- ✅ **`/app/agendar` todo no navegador** (`components/cliente/agendar-cliente.tsx`):
+  - Serviços, barbeiros e créditos chegam **uma vez** (`app/app/agendar/dados.ts`); Serviço → Barbeiro → Quando → (desempate) →
+    Confirmar são só estado local, sem `router.push` nem servidor. "Trocar" no resumo volta ao passo sem recarregar
+  - Passo "Quando?": `EscolhaHorario` ganhou o **modo local** (`aoEscolherHorario`): sem dados iniciais, busca
+    `resumo_mes_cliente` (pulando até 2 meses lotados) e `horarios_disponiveis` pelo cliente Supabase do navegador, com o
+    cache em memória por `serviço + barbeiro + mês/dia` e esqueleto. Voltar ao passo reabre o mesmo dia a partir do cache
+  - Confirmação local (crédito válido na data → pacote; senão avulso) e a única gravação: `agendarAction` → `agendar_horario`
+    ("Agendando...", redireciona para `/app?aviso=agendado`). A equipe (`/admin/agenda/novo`) segue com o assistente por URL
+  - Cada passo empilha `?etapa=N` no histórico (`pushState`, sem navegação do Next): o Voltar do Android e o gesto de voltar
+    do iPhone recuam um passo em vez de sair da tela; recarregar no meio volta ao passo 1
+  - Regras de crédito do assistente extraídas para `lib/creditos-agendamento.ts` (servidor e navegador usam as mesmas)
+- ✅ **Abertura imediata**: botão "Agendar horário" com `prefetch={true}`. Como o projeto usa `partialPrefetching`, leitura sem
+  cache encerra o prefetch: os dados do assistente usam `'use cache: private'` (`stale` 60 s, só desta sessão, nunca no cache
+  do servidor). Agendar e cancelar chamam `revalidatePath('/app', 'layout')`, limpando o cache do roteador (saldo novo na hora)
+- ✅ Sem mudança no banco. Validação: `typecheck`, `lint`, `next build`; smoke test do build (`/app/agendar`, `/app/cadastro` → `/login`)
+- ⏳ Testar no iPhone: troca de passos, voltar por gesto, prefetch ao abrir, menu do nome, modal de sair e salvar cadastro
+
 ## Decisões em aberto ❓
 - ❓ Avulso entra no caixa pela **data do atendimento** (concluir no dia seguinte não muda o dia da entrada). Ok, ou usar a data da conclusão?
 - ❓ Avulso concluído **sem forma de pagamento** (só por chamada direta à RPC; o app exige) aparece como "Não informada" no caixa.

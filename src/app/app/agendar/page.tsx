@@ -1,40 +1,41 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Suspense } from 'react'
-import { exigirPerfil } from '@/lib/auth'
-import { createClient } from '@/lib/supabase/server'
-import { proximosAgendamentos } from '@/lib/dados'
+import { requireRole } from '@/lib/auth'
 import { MAX_AGENDAMENTOS_CLIENTE } from '@/lib/agenda'
 import { Carregando } from '@/components/ui/carregando'
 import { Voltar } from '@/components/ui/voltar'
-import { AssistenteAgendamento, lerParamsAssistente } from '@/components/agenda/assistente'
+import { AgendarCliente } from '@/components/cliente/agendar-cliente'
+import { dadosDoAgendamento } from './dados'
 
 export const metadata: Metadata = { title: 'Agendar horário' }
 
-export default function AgendarPage({ searchParams }: PageProps<'/app/agendar'>) {
+export default function AgendarPage() {
   return (
     <div className="space-y-5">
       <Voltar href="/app">Início</Voltar>
       <h1 className="text-lg font-semibold">Agendar horário</h1>
-      <Suspense fallback={<Carregando texto="Buscando horários..." />}>
-        <Agendar searchParams={searchParams} />
+      <Suspense fallback={<Carregando texto="Carregando serviços..." />}>
+        <Agendar />
       </Suspense>
     </div>
   )
 }
 
-async function Agendar({ searchParams }: Pick<PageProps<'/app/agendar'>, 'searchParams'>) {
-  const [perfil, sp] = await Promise.all([exigirPerfil(), searchParams])
-  const supabase = await createClient()
-  const proximos = await proximosAgendamentos(supabase, perfil.id)
-  const futuros = proximos.filter((a) => new Date(a.data_hora_inicio) > new Date())
+async function Agendar() {
+  const dados = await dadosDoAgendamento()
+  if (!dados) {
+    // Sem sessão, perfil inativo ou equipe: requireRole redireciona para o lugar certo
+    await requireRole(['client'])
+    throw new Error('Não foi possível carregar o agendamento. Tente novamente.')
+  }
 
-  if (futuros.length >= MAX_AGENDAMENTOS_CLIENTE) {
+  if (dados.futuros >= MAX_AGENDAMENTOS_CLIENTE) {
     return (
       <div className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 text-sm text-zinc-400">
         <p>
-          Você já tem {futuros.length} horários marcados. Para agendar outro, cancele um deles em Agendamentos futuros
-          ou fale com a barbearia.
+          Você já tem {dados.futuros} horários marcados. Para agendar outro, cancele um deles em Agendamentos futuros ou
+          fale com a barbearia.
         </p>
         <Link href="/app/horarios" className="inline-block font-medium text-amber-400 underline">
           Ver meus horários
@@ -44,6 +45,12 @@ async function Agendar({ searchParams }: Pick<PageProps<'/app/agendar'>, 'search
   }
 
   return (
-    <AssistenteAgendamento base="/app/agendar" clienteId={perfil.id} equipe={false} params={lerParamsAssistente(sp)} />
+    <AgendarCliente
+      servicos={dados.servicos}
+      barbeiros={dados.barbeiros}
+      pacotes={dados.pacotes}
+      hoje={dados.hoje}
+      ultimoDia={dados.ultimoDia}
+    />
   )
 }
