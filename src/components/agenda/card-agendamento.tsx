@@ -38,22 +38,26 @@ export function CardAgendamento({
   saldo,
   podeFinalizar,
   hoje,
+  destaque = false,
 }: {
   a: AgendamentoCard
   barbeiro: string
   cor?: CorBarbeiro
-  saldo: SaldoServico[]
+  /** null = saldo, observação e valor ainda estão chegando (as ações esperam por eles) */
+  saldo: SaldoServico[] | null
   podeFinalizar: boolean
   hoje: string
+  /** agendamento tocado na grade */
+  destaque?: boolean
 }) {
   const status = STATUS[a.status]
   const aberto = a.status === 'agendado'
   return (
     <li
       id={`ag-${a.id}`}
-      className={`scroll-mt-24 space-y-3 rounded-2xl border p-4 target:border-amber-500/70 target:ring-2 target:ring-amber-500/30 ${
-        aberto ? 'border-zinc-800 bg-zinc-900/60' : 'border-zinc-800/60 bg-zinc-900/30'
-      }`}
+      className={`scroll-mt-4 space-y-3 rounded-2xl border p-4 ${
+        destaque ? 'border-amber-500/70 ring-2 ring-amber-500/30' : aberto ? 'border-zinc-800' : 'border-zinc-800/60'
+      } ${aberto ? 'bg-zinc-900/60' : 'bg-zinc-900/30'}`}
     >
       <div className="flex items-start gap-3">
         <div className="w-14 shrink-0 text-center">
@@ -88,7 +92,9 @@ export function CardAgendamento({
             </a>
           )}
           <p className="text-xs text-zinc-500">
-            {saldo.length ? (
+            {saldo === null ? (
+              'Carregando saldo...'
+            ) : saldo.length ? (
               <>
                 Saldo:{' '}
                 {saldo.map((s, i) => (
@@ -120,7 +126,13 @@ export function CardAgendamento({
           />
         )}
       </div>
-      {aberto && <AcoesAgendamento id={a.id} podeFinalizar={podeFinalizar} tipo={a.tipo} valorCentavos={a.valor_centavos} />}
+      {/* O valor combinado pré-preenche a cobrança: as ações só abrem depois que ele chega */}
+      {aberto &&
+        (saldo === null ? (
+          <div className="h-[6.5rem] animate-pulse rounded-xl bg-zinc-800/60" role="status" aria-label="Carregando ações" />
+        ) : (
+          <AcoesAgendamento id={a.id} podeFinalizar={podeFinalizar} tipo={a.tipo} valorCentavos={a.valor_centavos} />
+        ))}
     </li>
   )
 }

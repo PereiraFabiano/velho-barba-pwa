@@ -4,7 +4,7 @@ import { primeiroNome } from '@/lib/format'
 
 export function Cabecalho({ nome, subtitulo }: { nome: string; subtitulo: string }) {
   return (
-    <header className="sticky top-0 z-10 border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur">
+    <header className="cabecalho-fixo z-30 border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur">
       <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-5 py-3">
         <div className="flex items-center gap-3">
           <Logo compacto />

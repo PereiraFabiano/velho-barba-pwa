@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition } from 'react'
 import { CheckCircle2, Loader2, UserX, X } from 'lucide-react'
 import { cancelarAgendamentoAction, concluirAvulsoAction, finalizarAgendamentoAction } from '@/lib/actions/agenda'
+import { recarregarAtivas } from '@/lib/cache-consultas'
 import { MENSAGEM_OFFLINE, useOnline } from '@/lib/conexao'
 import { centavosParaReais, FORMAS_PAGAMENTO, formatarMoeda, reaisParaCentavos } from '@/lib/format'
 import type { FormaPagamento, TipoAgendamento } from '@/types/database'
@@ -57,6 +58,7 @@ export function AcoesAgendamento({
         const r = await concluirAvulsoAction({ id, valor, forma_pagamento: forma })
         if (r.ok) {
           navigator.vibrate?.(40)
+          await recarregarAtivas()
           setCobrando(false)
         } else setErro(r.mensagem)
       } catch {
@@ -80,8 +82,10 @@ export function AcoesAgendamento({
           acao === 'cancelado'
             ? await cancelarAgendamentoAction({ id })
             : await finalizarAgendamentoAction({ id, status: acao })
-        if (r.ok) navigator.vibrate?.(40)
-        else setErro(r.mensagem)
+        if (r.ok) {
+          navigator.vibrate?.(40)
+          await recarregarAtivas()
+        } else setErro(r.mensagem)
       } catch {
         setErro('Sem conexão. Tente de novo.')
       } finally {

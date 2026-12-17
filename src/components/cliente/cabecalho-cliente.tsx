@@ -38,7 +38,7 @@ export function CabecalhoCliente({ nome }: { nome: string }) {
   }
 
   return (
-    <header className="sticky top-0 z-20 border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur">
+    <header className="cabecalho-fixo z-30 border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur">
       <div className="mx-auto flex max-w-3xl items-center gap-3 px-5 py-3">
         <Link href="/app" aria-label="Velho Barba — início" className="shrink-0 rounded-lg">
           <Logo compacto />

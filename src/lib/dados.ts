@@ -1,9 +1,11 @@
-import 'server-only'
-import { createClient } from '@/lib/supabase/server'
+// Consultas compartilhadas: recebem o client Supabase de quem chama — o do servidor (RSC/actions) ou o do
+// navegador (telas da equipe, via lib/consultas-equipe.ts). Nos dois casos quem protege os dados é o RLS.
+
+import type { createClient } from '@/lib/supabase/client'
 import type { Credito } from '@/components/ui/creditos'
 import type { StatusPacote, FormaPagamento } from '@/types/database'
 
-type SupabaseServer = Awaited<ReturnType<typeof createClient>>
+export type Supabase = ReturnType<typeof createClient>
 type Resultado<T> = { data: T | null; error: { code?: string; message: string } | null }
 
 export class ErroConsulta extends Error {
@@ -22,7 +24,7 @@ export function exigir<T>({ data, error }: Resultado<T>, contexto: string): T {
   return data as T
 }
 
-export async function servicosAtivos(supabase: SupabaseServer) {
+export async function servicosAtivos(supabase: Supabase) {
   return exigir(
     await supabase
       .from('services')
@@ -33,7 +35,7 @@ export async function servicosAtivos(supabase: SupabaseServer) {
   )
 }
 
-export async function modelosDePacote(supabase: SupabaseServer, { apenasAtivos }: { apenasAtivos: boolean }) {
+export async function modelosDePacote(supabase: Supabase, { apenasAtivos }: { apenasAtivos: boolean }) {
   let query = supabase
     .from('package_templates')
     .select(
@@ -71,7 +73,7 @@ export type PacoteCliente = {
  * a coluna não é legível direto pela API).
  */
 export async function pacotesDoCliente(
-  supabase: SupabaseServer,
+  supabase: Supabase,
   clientId: string,
   { comValores = false }: { comValores?: boolean } = {},
 ): Promise<PacoteCliente[]> {
@@ -110,7 +112,7 @@ export async function pacotesDoCliente(
   }))
 }
 
-export async function historicoDoCliente(supabase: SupabaseServer, clientId: string, limite = 100) {
+export async function historicoDoCliente(supabase: Supabase, clientId: string, limite = 100) {
   return exigir(
     await supabase.rpc('historico_servicos', { p_client_id: clientId, p_limite: limite }),
     'historico',
@@ -120,13 +122,13 @@ export async function historicoDoCliente(supabase: SupabaseServer, clientId: str
 // --- Agenda -----------------------------------------------------------------------
 
 /** Barbeiros ativos (via RPC: clientes não leem profiles da equipe). */
-export async function listarBarbeiros(supabase: SupabaseServer) {
+export async function listarBarbeiros(supabase: Supabase) {
   return exigir(await supabase.rpc('listar_barbeiros'), 'barbeiros')
 }
 
 /** Horários livres por (horário, barbeiro). barberId nulo = todos. */
 export async function horariosLivres(
-  supabase: SupabaseServer,
+  supabase: Supabase,
   { serviceId, de, ate, barberId }: { serviceId: string; de: string; ate: string; barberId?: string | null },
 ) {
   return exigir(
@@ -140,25 +142,8 @@ export async function horariosLivres(
   )
 }
 
-/** Status de cada dia do mês (disponivel/lotado/bloqueado) para o serviço e o barbeiro (nulo = qualquer). */
-export async function resumoMesCliente(
-  supabase: SupabaseServer,
-  { mes, serviceId, barberId }: { mes: string; serviceId: string; barberId?: string | null },
-) {
-  const [ano, m] = mes.split('-').map(Number)
-  return exigir(
-    await supabase.rpc('resumo_mes_cliente', {
-      p_ano: ano,
-      p_mes: m,
-      p_service_id: serviceId,
-      p_barber_id: barberId ?? null,
-    }),
-    'resumo_mes_cliente',
-  )
-}
-
 /** Próximos agendamentos em aberto do cliente (RLS: só os dele). */
-export async function proximosAgendamentos(supabase: SupabaseServer, clientId: string) {
+export async function proximosAgendamentos(supabase: Supabase, clientId: string) {
   return exigir(
     await supabase
       .from('appointments')

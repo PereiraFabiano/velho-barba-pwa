@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import { alternarModeloAction } from '@/lib/actions/pacotes'
+import { recarregarAtivas } from '@/lib/cache-consultas'
 import { useOnline } from '@/lib/conexao'
 
 /** Switch ativo/inativo de um modelo de pacote. */
@@ -23,7 +24,8 @@ export function AlternarModelo({ id, ativo, nome }: { id: string; ativo: boolean
             setErro(null)
             try {
               const r = await alternarModeloAction({ id, ativo: !ativo })
-              if (!r.ok) setErro(r.mensagem)
+              if (r.ok) await recarregarAtivas()
+              else setErro(r.mensagem)
             } catch {
               setErro('Sem conexão.')
             }

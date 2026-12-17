@@ -5,7 +5,7 @@ import { requireRole } from '@/lib/auth'
 import { MAX_AGENDAMENTOS_CLIENTE } from '@/lib/agenda'
 import { Carregando } from '@/components/ui/carregando'
 import { Voltar } from '@/components/ui/voltar'
-import { AgendarCliente } from '@/components/cliente/agendar-cliente'
+import { AssistenteAgendamento } from '@/components/agenda/assistente'
 import { dadosDoAgendamento } from './dados'
 
 export const metadata: Metadata = { title: 'Agendar horário' }
@@ -45,7 +45,7 @@ async function Agendar() {
   }
 
   return (
-    <AgendarCliente
+    <AssistenteAgendamento
       servicos={dados.servicos}
       barbeiros={dados.barbeiros}
       pacotes={dados.pacotes}

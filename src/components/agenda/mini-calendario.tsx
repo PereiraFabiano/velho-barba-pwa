@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { formatarDiaMes, formatarDiaSemana, formatarMesAno } from '@/lib/format'
 import { gradeDoMes } from '@/lib/planner'
 import type { DiaResumoAgenda } from '@/types/database'
-import { LinkTransicao } from '@/components/agenda/transicao'
+import { LinkLocal } from '@/components/agenda/navegacao-local'
 
 const INICIAIS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S']
 
@@ -32,14 +32,15 @@ export function MiniCalendario({
 }: {
   /** AAAA-MM exibido */
   mes: string
-  dias: DiaResumoAgenda[]
+  /** undefined = as cores ainda estão chegando (os dias já podem ser tocados) */
+  dias: DiaResumoAgenda[] | undefined
   selecionado: string
   hoje: string
   linkDia: (data: string) => string
   linkMes: (mes: string) => string
 }) {
   const grade = gradeDoMes(`${mes}-01`)
-  const porData = new Map(dias.map((d) => [d.data, d]))
+  const porData = new Map((dias ?? []).map((d) => [d.data, d]))
   const [a, m] = mes.split('-').map(Number)
   const mesAnterior = m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, '0')}`
   const mesSeguinte = m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`
@@ -50,28 +51,26 @@ export function MiniCalendario({
         <p className="min-w-0 flex-1 truncate pl-1 text-sm font-semibold first-letter:uppercase">
           {formatarMesAno(`${mes}-01`)}
         </p>
-        <LinkTransicao
+        <LinkLocal
           href={linkDia(hoje)}
           className="rounded-lg border border-zinc-800 px-2 py-1 text-xs text-zinc-300 hover:border-zinc-700"
         >
           Hoje
-        </LinkTransicao>
-        <LinkTransicao
+        </LinkLocal>
+        <LinkLocal
           href={linkMes(mesAnterior)}
-          scroll={false}
           aria-label="Mês anterior"
           className="flex size-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800"
         >
           <ChevronLeft className="size-4" aria-hidden />
-        </LinkTransicao>
-        <LinkTransicao
+        </LinkLocal>
+        <LinkLocal
           href={linkMes(mesSeguinte)}
-          scroll={false}
           aria-label="Próximo mês"
           className="flex size-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800"
         >
           <ChevronRight className="size-4" aria-hidden />
-        </LinkTransicao>
+        </LinkLocal>
       </div>
 
       <div className="grid grid-cols-7 gap-1 text-center" role="grid" aria-label={`Dias de ${formatarMesAno(`${mes}-01`)}`}>
@@ -85,22 +84,23 @@ export function MiniCalendario({
           const info = porData.get(d)
           const ativo = d === selecionado
           const ehHoje = d === hoje
-          if (!doMes || !info) {
+          if (!doMes || (dias && !info)) {
             return (
               <span key={d} className="flex aspect-square items-center justify-center text-xs text-zinc-700" aria-hidden>
                 {Number(d.slice(8))}
               </span>
             )
           }
-          const detalhe =
-            info.status === 'bloqueado'
+          const detalhe = !info
+            ? 'Carregando'
+            : info.status === 'bloqueado'
               ? (info.motivo ?? ROTULO.bloqueado)
               : `${ROTULO[info.status]}${info.horarios_livres ? ` (${info.horarios_livres})` : ''}`
-          const titulo = `${formatarDiaSemana(d)}, ${formatarDiaMes(d)} — ${detalhe} · ${info.agendamentos} ${
-            info.agendamentos === 1 ? 'agendamento' : 'agendamentos'
+          const titulo = `${formatarDiaSemana(d)}, ${formatarDiaMes(d)} — ${detalhe}${
+            info ? ` · ${info.agendamentos} ${info.agendamentos === 1 ? 'agendamento' : 'agendamentos'}` : ''
           }`
           return (
-            <LinkTransicao
+            <LinkLocal
               key={d}
               href={linkDia(d)}
               title={titulo}
@@ -108,10 +108,10 @@ export function MiniCalendario({
               aria-current="date"
               ativo={ativo}
               classeAtivo="ring-2 ring-amber-400 ring-offset-2 ring-offset-zinc-950"
-              className={`relative flex aspect-square items-center justify-center rounded-lg text-xs tabular-nums transition ${COR[info.status]} ${ehHoje ? 'font-bold underline decoration-2 underline-offset-2' : ''} ${d < hoje ? 'opacity-55' : ''}`}
+              className={`relative flex aspect-square items-center justify-center rounded-lg text-xs tabular-nums transition ${info ? COR[info.status] : 'animate-pulse bg-zinc-800 text-zinc-400'} ${ehHoje ? 'font-bold underline decoration-2 underline-offset-2' : ''} ${d < hoje ? 'opacity-55' : ''}`}
             >
               {Number(d.slice(8))}
-            </LinkTransicao>
+            </LinkLocal>
           )
         })}
       </div>

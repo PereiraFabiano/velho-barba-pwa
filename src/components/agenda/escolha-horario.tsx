@@ -1,9 +1,7 @@
 'use client'
 
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react'
-import { Clock, Loader2, RotateCw } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Clock, RotateCw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { agruparHorarios, type SlotLivre } from '@/lib/agenda'
 import { formatarDataAmigavel, formatarHora, formatarMesAno, primeiroNome } from '@/lib/format'
@@ -49,11 +47,11 @@ function falha(contexto: string, error: { code?: string; message: string }): nev
   throw new Error(contexto)
 }
 
-type Contexto = { serviceId: string; barberId: string | null; hoje: string; ultimoDia: string }
-const chaveDe = (c: Contexto, sufixo: string) => `${c.serviceId}|${c.barberId ?? 'qualquer'}|${sufixo}`
+export type ContextoHorarios = { serviceId: string; barberId: string | null; hoje: string; ultimoDia: string }
+const chaveDe = (c: ContextoHorarios, sufixo: string) => `${c.serviceId}|${c.barberId ?? 'qualquer'}|${sufixo}`
 
 /** Status dos dias do mês (RPC resumo_mes_cliente), com cache. */
-function resumoDoMes(c: Contexto, mes: string) {
+function resumoDoMes(c: ContextoHorarios, mes: string) {
   return lembrar(cacheResumo, chaveDe(c, mes), async () => {
     const { data, error } = await createClient().rpc('resumo_mes_cliente', {
       p_ano: Number(mes.slice(0, 4)),
@@ -66,7 +64,7 @@ function resumoDoMes(c: Contexto, mes: string) {
   })
 }
 
-async function buscarHorarios(c: Contexto, de: string, ate: string) {
+async function buscarHorarios(c: ContextoHorarios, de: string, ate: string) {
   const { data, error } = await createClient().rpc('horarios_disponiveis', {
     p_service_id: c.serviceId,
     p_data_inicio: de,
@@ -78,7 +76,7 @@ async function buscarHorarios(c: Contexto, de: string, ate: string) {
 }
 
 /** Horários livres do mês inteiro numa única chamada: depois disso, trocar de dia é instantâneo. */
-function horariosDoMes(c: Contexto, mes: string) {
+function horariosDoMes(c: ContextoHorarios, mes: string) {
   return lembrar(cacheHorariosMes, chaveDe(c, mes), async () => {
     const primeiro = `${mes}-01`
     const ultimo = `${somarMes(mes, 1)}-01`
@@ -98,13 +96,13 @@ function horariosDoMes(c: Contexto, mes: string) {
 }
 
 /** Resumo do mês já em cache (síncrono) — ou undefined. */
-function resumoEmCache(c: Contexto, mes: string) {
+function resumoEmCache(c: ContextoHorarios, mes: string) {
   const e = cacheResumo.get(chaveDe(c, mes))
   return e?.resultado && fresco(e.em) ? e.resultado : undefined
 }
 
 /** Primeiro mês com vaga a partir de `mes`, avançando no máximo `saltos` meses (ex.: fim do mês lotado). */
-async function primeiroMesComVaga(c: Contexto, mes: string, saltos: number) {
+async function primeiroMesComVaga(c: ContextoHorarios, mes: string, saltos: number) {
   let m = mes
   let dias = await resumoDoMes(c, m)
   const ultimoMes = c.ultimoDia.slice(0, 7)
@@ -121,13 +119,13 @@ const primeiroLivre = (dias: DiaCalendarioCliente[], preferido?: string | null) 
 }
 
 /** Horários do dia já em cache (síncrono) — ou undefined. */
-function horariosEmCache(c: Contexto, dia: string) {
+export function horariosEmCache(c: ContextoHorarios, dia: string) {
   const e = cacheHorariosDia.get(chaveDe(c, dia))
   return e && fresco(e.em) ? e.slots : undefined
 }
 
 /** Horários de um dia: cache → mês já carregado → consulta só do dia (rápida). */
-async function horariosDoDia(c: Contexto, dia: string) {
+export async function horariosDoDia(c: ContextoHorarios, dia: string) {
   const emCache = horariosEmCache(c, dia)
   if (emCache) return emCache
   const mes = cacheHorariosMes.get(chaveDe(c, dia.slice(0, 7)))
@@ -143,34 +141,21 @@ async function horariosDoDia(c: Contexto, dia: string) {
  * Passo 3 do assistente ("Quando?"), no navegador: trocar de dia ou de mês não recarrega a página.
  * O dia tocado acende na hora; os horários vêm do cache (o mês inteiro é buscado em segundo plano numa
  * só chamada) ou mostram um esqueleto enquanto chegam.
- *
- * Dois modos:
- * - **URL** (equipe, `caminho` + dados iniciais do servidor): a URL acompanha (?mes&data) via replaceState e
- *   escolher o horário navega para o passo seguinte, com spinner no botão tocado e os demais travados.
- * - **Local** (cliente, `aoEscolherHorario`): sem dados iniciais, busca o mês sozinho (pulando meses lotados)
- *   e escolher o horário só avisa o pai — o passo seguinte abre na hora, sem ida ao servidor.
+ * Sem dados iniciais: busca o mês sozinho (pulando meses lotados). Escolher o horário só avisa o pai — o passo
+ * seguinte abre na hora, sem ida ao servidor.
  */
 export function EscolhaHorario({
-  caminho,
-  parametros,
   serviceId,
   barberId,
   nomes,
   hoje,
   ultimoDia,
   mesInicial,
-  diasIniciais = null,
   diaInicial,
-  slotsIniciais = null,
   aviso,
-  linkQualquer = null,
   aoVerQualquer,
   aoEscolherHorario,
 }: {
-  /** Modo URL: ex.: /admin/agenda/novo */
-  caminho?: string
-  /** Modo URL: parâmetros fixos (cliente escolhido pela equipe, serviço, barbeiro) */
-  parametros?: Record<string, string>
   serviceId: string
   /** null = sem preferência */
   barberId: string | null
@@ -178,26 +163,22 @@ export function EscolhaHorario({
   hoje: string
   ultimoDia: string
   mesInicial: string
-  /** Vindos do servidor (modo URL). null = o componente busca (modo local). */
-  diasIniciais?: DiaCalendarioCliente[] | null
   /** Dia a abrir (se tiver vaga); senão o primeiro dia com vaga */
   diaInicial: string | null
-  slotsIniciais?: SlotLivre[] | null
   aviso?: ReactNode
   /** "Ver horários de qualquer barbeiro" (só com barbeiro específico e mais de um atendendo) */
-  linkQualquer?: string | null
-  /** Mesmo atalho, no modo local */
   aoVerQualquer?: () => void
-  /** Modo local: horário escolhido (o pai abre o passo seguinte na hora) */
-  aoEscolherHorario?: (slot: SlotLivre, dia: string, mes: string) => void
+  /** Horário escolhido (o pai abre o passo seguinte na hora) */
+  aoEscolherHorario: (slot: SlotLivre, dia: string, mes: string) => void
 }) {
-  const router = useRouter()
-  const ctx = useMemo<Contexto>(() => ({ serviceId, barberId, hoje, ultimoDia }), [serviceId, barberId, hoje, ultimoDia])
+  const ctx = useMemo<ContextoHorarios>(
+    () => ({ serviceId, barberId, hoje, ultimoDia }),
+    [serviceId, barberId, hoje, ultimoDia],
+  )
   const qualquer = barberId === null
 
-  // Modo local: o que já estiver em cache aparece na primeira pintura (voltar ao passo é instantâneo)
+  // O que já estiver em cache aparece na primeira pintura (voltar ao passo é instantâneo)
   const [inicial] = useState(() => {
-    if (diasIniciais) return { dias: diasIniciais, dia: diaInicial, slots: slotsIniciais }
     const emCache = resumoEmCache(ctx, mesInicial)
     const d = emCache ? primeiroLivre(emCache, diaInicial) : null
     return { dias: emCache ?? null, dia: d, slots: emCache ? (d ? (horariosEmCache(ctx, d) ?? null) : []) : null }
@@ -207,29 +188,14 @@ export function EscolhaHorario({
   const [dia, setDia] = useState<string | null>(inicial.dia)
   const [slots, setSlots] = useState<SlotLivre[] | null>(inicial.slots)
   const [erro, setErro] = useState(false)
-  const [escolhido, setEscolhido] = useState<string | null>(null)
-  const [indo, iniciar] = useTransition()
   // Só a resposta do último toque vale (toques rápidos em vários dias)
   const pedido = useRef(0)
 
-  const url = useCallback(
-    (extra: Record<string, string>) => `${caminho}?${new URLSearchParams({ ...parametros, ...extra }).toString()}`,
-    [caminho, parametros],
-  )
-
-  const sincronizarUrl = useCallback(
-    (m: string, d: string | null) => {
-      if (caminho) window.history.replaceState(null, '', url(d ? { mes: m, data: d } : { mes: m }))
-    },
-    [caminho, url],
-  )
-
   const escolherDia = useCallback(
-    (d: string, m: string) => {
+    (d: string) => {
       const n = ++pedido.current
       setDia(d)
       setErro(false)
-      sincronizarUrl(m, d)
       const emCache = horariosEmCache(ctx, d)
       if (emCache) {
         setSlots(emCache)
@@ -241,7 +207,7 @@ export function EscolhaHorario({
         () => n === pedido.current && setErro(true),
       )
     },
-    [ctx, sincronizarUrl],
+    [ctx],
   )
 
   /** `saltos`: sem vaga no mês, avança até N meses (abertura do passo, como o servidor fazia). */
@@ -250,18 +216,16 @@ export function EscolhaHorario({
       const n = ++pedido.current
       setMes(m)
       setErro(false)
-      sincronizarUrl(m, null)
       void horariosDoMes(ctx, m).catch(() => {}) // em paralelo: horários do mês para os próximos toques
       const aplicar = ({ mes: mm, dias: r }: { mes: string; dias: DiaCalendarioCliente[] }) => {
         if (n !== pedido.current) return
         if (mm !== m) {
           setMes(mm)
-          sincronizarUrl(mm, null)
           void horariosDoMes(ctx, mm).catch(() => {})
         }
         setDias(r)
         const alvo = primeiroLivre(r, diaPreferido)
-        if (alvo) escolherDia(alvo, mm)
+        if (alvo) escolherDia(alvo)
         else {
           setDia(null)
           setSlots([])
@@ -269,60 +233,28 @@ export function EscolhaHorario({
       }
       // Mês já visto (ou pré-carregado) e com vaga: troca na hora, sem esqueleto
       const emCache = resumoEmCache(ctx, m)
-      if (emCache && (saltos === 0 || emCache.some((x) => x.status === 'disponivel'))) return aplicar({ mes: m, dias: emCache })
+      if (emCache && (saltos === 0 || emCache.some((x) => x.status === 'disponivel')))
+        return aplicar({ mes: m, dias: emCache })
       setDias(null)
       setSlots(null)
       primeiroMesComVaga(ctx, m, saltos).then(aplicar, () => n === pedido.current && setErro(true))
     },
-    [ctx, escolherDia, sincronizarUrl],
+    [ctx, escolherDia],
   )
 
-  // Primeira montagem: guarda o que veio do servidor (ou busca, no modo local) e pré-carrega o resto
+  // Ao abrir: busca o que não veio do cache (pulando até 2 meses lotados) e pré-carrega o resto
   useEffect(() => {
-    const ociosoLocal = () =>
-      window.setTimeout(() => {
-        void horariosDoMes(ctx, mesInicial).catch(() => {})
-        if (mesInicial < ultimoDia.slice(0, 7)) void resumoDoMes(ctx, somarMes(mesInicial, 1)).catch(() => {})
-      }, 150)
-
-    if (!diasIniciais) {
-      // Modo local: o que não veio do cache é buscado agora (pulando até 2 meses lotados)
-      // (fora do corpo do efeito, como o "restaurar" abaixo: as funções mudam estado)
-      const buscar = window.setTimeout(() => {
-        if (inicial.dias === null) trocarMes(mesInicial, diaInicial, 2)
-        else if (inicial.dia && inicial.slots === null) escolherDia(inicial.dia, mesInicial)
-      }, 0)
-      const ocioso = ociosoLocal()
-      return () => {
-        window.clearTimeout(buscar)
-        window.clearTimeout(ocioso)
-      }
-    }
-
-    const agora = Date.now()
-    // O que veio do servidor é o dado mais novo: sempre substitui o cache
-    cacheResumo.set(chaveDe(ctx, mesInicial), {
-      em: agora,
-      valor: Promise.resolve(diasIniciais),
-      pronto: true,
-      resultado: diasIniciais,
-    })
-    if (diaInicial && slotsIniciais) cacheHorariosDia.set(chaveDe(ctx, diaInicial), { em: agora, slots: slotsIniciais })
-
-    // Voltar do navegador pode restaurar esta tela com a URL de um dia escolhido depois (replaceState)
-    const restaurar = window.setTimeout(() => {
-      const q = new URLSearchParams(window.location.search)
-      const mesUrl = q.get('mes')
-      const diaUrl = q.get('data')
-      const mesValido = mesUrl && /^\d{4}-\d{2}$/.test(mesUrl) && mesUrl >= hoje.slice(0, 7) && mesUrl <= ultimoDia.slice(0, 7)
-      if (mesValido && mesUrl !== mesInicial) trocarMes(mesUrl, diaUrl)
-      else if (diaUrl && diaUrl !== diaInicial && diasIniciais.some((x) => x.data === diaUrl && x.status === 'disponivel'))
-        escolherDia(diaUrl, mesInicial)
+    // (fora do corpo do efeito: as funções mudam estado)
+    const buscar = window.setTimeout(() => {
+      if (inicial.dias === null) trocarMes(mesInicial, diaInicial, 2)
+      else if (inicial.dia && inicial.slots === null) escolherDia(inicial.dia)
     }, 0)
-
-    const ocioso = ociosoLocal()
+    const ocioso = window.setTimeout(() => {
+      void horariosDoMes(ctx, mesInicial).catch(() => {})
+      if (mesInicial < ultimoDia.slice(0, 7)) void resumoDoMes(ctx, somarMes(mesInicial, 1)).catch(() => {})
+    }, 150)
     return () => {
-      window.clearTimeout(restaurar)
+      window.clearTimeout(buscar)
       window.clearTimeout(ocioso)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- só na montagem
@@ -334,13 +266,6 @@ export function EscolhaHorario({
     void resumoDoMes(ctx, somarMes(mes, 1)).catch(() => {})
   }, [ctx, mes, mesInicial, ultimoDia])
 
-  const travado = escolhido !== null && indo
-  function escolherHorario(s: SlotLivre) {
-    if (travado || !dia) return // trava toque duplo
-    if (aoEscolherHorario) return aoEscolherHorario(s, dia, mes) // modo local: passo seguinte na hora
-    setEscolhido(s.inicio)
-    iniciar(() => router.push(url({ mes, data: dia, inicio: s.inicio })))
-  }
   const proximoMes = mes < ultimoDia.slice(0, 7) ? somarMes(mes, 1) : null
 
   return (
@@ -354,18 +279,21 @@ export function EscolhaHorario({
           selecionado={dia}
           hoje={hoje}
           ultimoDia={ultimoDia}
-          aoEscolherDia={(d) => !travado && escolherDia(d, mes)}
-          aoTrocarMes={(m) => !travado && trocarMes(m)}
+          aoEscolherDia={(d) => escolherDia(d)}
+          aoTrocarMes={(m) => trocarMes(m)}
         />
       </div>
       <div className="min-w-0 space-y-4">
         {aviso}
         {erro ? (
-          <div className="flex items-start gap-3 rounded-2xl border border-red-500/30 bg-red-500/5 p-4 text-sm text-zinc-300" role="alert">
+          <div
+            className="flex items-start gap-3 rounded-2xl border border-red-500/30 bg-red-500/5 p-4 text-sm text-zinc-300"
+            role="alert"
+          >
             <span className="flex-1">Não foi possível carregar os horários. Verifique a conexão e tente de novo.</span>
             <button
               type="button"
-              onClick={() => (dias === null || !dia ? trocarMes(mes, dia) : escolherDia(dia, mes))}
+              onClick={() => (dias === null || !dia ? trocarMes(mes, dia) : escolherDia(dia))}
               className="flex shrink-0 cursor-pointer items-center gap-1.5 font-medium text-amber-400"
             >
               <RotateCw className="size-4" aria-hidden />
@@ -381,26 +309,23 @@ export function EscolhaHorario({
             {proximoMes && (
               <>
                 {' '}
-                <button type="button" onClick={() => trocarMes(proximoMes)} className="cursor-pointer text-amber-400 underline">
+                <button
+                  type="button"
+                  onClick={() => trocarMes(proximoMes)}
+                  className="cursor-pointer text-amber-400 underline"
+                >
                   Ver o próximo mês
                 </button>
               </>
             )}
-            {linkQualquer ? (
-              <>
-                {' '}
-                <Link href={linkQualquer} className="text-amber-400 underline">
-                  Ver horários de qualquer barbeiro
-                </Link>
-              </>
-            ) : aoVerQualquer ? (
+            {aoVerQualquer && (
               <>
                 {' '}
                 <button type="button" onClick={aoVerQualquer} className="cursor-pointer text-amber-400 underline">
                   Ver horários de qualquer barbeiro
                 </button>
               </>
-            ) : null}
+            )}
           </Vazio>
         ) : (
           <div>
@@ -410,37 +335,28 @@ export function EscolhaHorario({
             {slots === null ? (
               <EsqueletoHorarios />
             ) : slots.length ? (
-              <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4" aria-label="Horários livres">
-                {slots.map((s) => {
-                  const este = travado && escolhido === s.inicio
-                  return (
-                    <li key={s.inicio}>
-                      <button
-                        type="button"
-                        onClick={() => escolherHorario(s)}
-                        disabled={travado}
-                        aria-busy={este || undefined}
-                        className={`flex w-full cursor-pointer flex-col items-center rounded-xl border py-3 font-semibold tabular-nums transition active:scale-95 disabled:cursor-wait ${
-                          este
-                            ? 'border-amber-500 bg-amber-500 text-zinc-950'
-                            : 'border-zinc-800 bg-zinc-900 hover:border-amber-500/60 disabled:opacity-50'
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5">
-                          {este && <Loader2 className="size-4 animate-spin" aria-hidden />}
-                          {formatarHora(s.inicio)}
+              <ul
+                className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4"
+                aria-label="Horários livres"
+              >
+                {slots.map((s) => (
+                  <li key={s.inicio}>
+                    <button
+                      type="button"
+                      onClick={() => aoEscolherHorario(s, dia, mes)}
+                      className="flex w-full cursor-pointer flex-col items-center rounded-xl border border-zinc-800 bg-zinc-900 py-3 font-semibold tabular-nums transition hover:border-amber-500/60 active:scale-95 active:border-amber-500 active:bg-amber-500 active:text-zinc-950"
+                    >
+                      {formatarHora(s.inicio)}
+                      {qualquer && (
+                        <span className="text-[10px] font-normal text-zinc-500">
+                          {s.barbeiros.length > 1
+                            ? `${s.barbeiros.length} livres`
+                            : primeiroNome(nomes[s.barbeiros[0]] ?? 'Barbeiro')}
                         </span>
-                        {qualquer && (
-                          <span className={`text-[10px] font-normal ${este ? 'text-zinc-800' : 'text-zinc-500'}`}>
-                            {s.barbeiros.length > 1
-                              ? `${s.barbeiros.length} livres`
-                              : primeiroNome(nomes[s.barbeiros[0]] ?? 'Barbeiro')}
-                          </span>
-                        )}
-                      </button>
-                    </li>
-                  )
-                })}
+                      )}
+                    </button>
+                  </li>
+                ))}
               </ul>
             ) : (
               <Vazio>Os horários deste dia acabaram de ser ocupados. Escolha outro dia.</Vazio>
@@ -452,7 +368,7 @@ export function EscolhaHorario({
   )
 }
 
-function EsqueletoHorarios() {
+export function EsqueletoHorarios() {
   return (
     <div role="status" aria-label="Carregando horários">
       <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4" aria-hidden>

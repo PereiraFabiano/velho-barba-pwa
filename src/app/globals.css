@@ -9,6 +9,13 @@
   color-scheme: dark;
 }
 
+html {
+  /* Altura do cabeçalho fixo + barra de status. O Next só volta ao topo ao trocar de tela se o início da
+     página estiver fora da área útil; sem isto ele conta a faixa atrás do cabeçalho como visível e a tela
+     abre com o "< Início" encoberto. Vale também para scrollIntoView. */
+  scroll-padding-top: calc(env(safe-area-inset-top) + 4.5rem);
+}
+
 html,
 body {
   @apply bg-zinc-950 text-zinc-100;
@@ -19,6 +26,21 @@ body {
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Cabeçalho preso logo abaixo da barra de status do iPhone (translúcida no PWA), com a faixa dela coberta
+   para o conteúdo rolado não aparecer atrás do relógio. */
+.cabecalho-fixo {
+  position: sticky;
+  top: env(safe-area-inset-top);
+}
+.cabecalho-fixo::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: env(safe-area-inset-top);
+  background: var(--color-zinc-950);
 }
 
 /* Evita zoom automático do iOS em inputs (precisa de >= 16px) */

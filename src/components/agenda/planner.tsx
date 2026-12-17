@@ -13,6 +13,7 @@ import {
 } from '@/lib/planner'
 import type { StatusAgendamento } from '@/types/database'
 import { DesbloquearDia } from '@/components/agenda/desbloquear-dia'
+import { LinkLocal } from '@/components/agenda/navegacao-local'
 
 // --- Tipos ------------------------------------------------------------------------------
 
@@ -267,7 +268,7 @@ export function GradeHorarios({ ctx, dias, semana = false }: { ctx: ContextoPlan
                   style={{ gridColumn: `span ${n}` }}
                   className="space-y-1 border-b border-l border-zinc-800 p-1.5 text-center"
                 >
-                  <Link
+                  <LinkLocal
                     href={ctx.linkDia(dia)}
                     className={`mx-auto flex w-fit flex-col items-center rounded-lg px-2 py-0.5 transition hover:bg-zinc-800 ${
                       ehHoje ? 'text-amber-300' : 'text-zinc-300'
@@ -281,7 +282,7 @@ export function GradeHorarios({ ctx, dias, semana = false }: { ctx: ContextoPlan
                     >
                       {formatarDiaMes(dia)}
                     </span>
-                  </Link>
+                  </LinkLocal>
                   <FaixasBloqueio ctx={ctx} dia={dia} compacto />
                 </div>
               )
@@ -478,7 +479,7 @@ function ColunaBarbeiro({
         const finalizado = ag.status !== 'agendado'
         const alt = (z - a) * escala - 2
         return (
-          <Link
+          <LinkLocal
             key={ag.id}
             href={ctx.linkAgendamento(ag)}
             title={`${formatarHora(ag.inicio)}–${formatarHora(ag.fim)} · ${ag.cliente} · ${ag.servico} · ${
@@ -505,7 +506,7 @@ function ColunaBarbeiro({
               {ag.cliente}
             </span>
             {alt > 44 && <span className="truncate text-zinc-300">{ag.servico}</span>}
-          </Link>
+          </LinkLocal>
         )
       })}
     </>
@@ -535,7 +536,7 @@ export function VisaoMes({ ctx, dias, mes }: { ctx: ContextoPlanner; dias: strin
             .map((b) => ({ b, n: agendamentosDe(ctx, dia, b.id).length }))
             .filter((c) => c.n > 0)
           return (
-            <Link
+            <LinkLocal
               key={dia}
               href={ctx.linkDia(dia)}
               className={`flex min-h-20 flex-col gap-1 border-b border-l border-zinc-800 p-1.5 transition first:border-l-0 hover:bg-zinc-900 sm:min-h-28 sm:p-2 [&:nth-child(7n+1)]:border-l-0 ${
@@ -568,7 +569,7 @@ export function VisaoMes({ ctx, dias, mes }: { ctx: ContextoPlanner; dias: strin
                   </span>
                 ))}
               </span>
-            </Link>
+            </LinkLocal>
           )
         })}
       </div>

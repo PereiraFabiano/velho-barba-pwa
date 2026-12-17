@@ -289,6 +289,31 @@ Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) o
 - ✅ Sem mudança no banco. Validação: `typecheck`, `lint`, `next build`; smoke test do build (`/app/agendar`, `/app/cadastro` → `/login`)
 - ⏳ Testar no iPhone: troca de passos, voltar por gesto, prefetch ao abrir, menu do nome, modal de sair e salvar cadastro
 
+## Módulo administrativo instantâneo (✅ concluído em 17/12/2026)
+- ✅ **Arquitetura**: Painel, Agenda, Clientes, Pacotes, Financeiro e Agendar cliente viraram **casca estática + componente
+  cliente**. O servidor só confere sessão e role no layout; os dados vêm do Supabase pelo navegador (RLS e RPCs de sempre):
+  - `lib/cache-consultas.ts`: cache em memória (`useConsulta`, `precarregar`, `recarregarAtivas`). Mostra o que já tem na hora e
+    **sempre atualiza por trás** ao abrir, trocar de filtro ou voltar ao app; erro de consulta nunca vira lista vazia
+  - `lib/consultas-equipe.ts`: as consultas da equipe num lugar só. Ações (concluir, faltar, desbloquear...) chamam `recarregarAtivas()`
+- ✅ **Barra inferior** (`nav-equipe.tsx`): `prefetch={true}`, aba acende no toque (`useTransition`), fio âmbar no topo enquanto
+  troca e dados das outras abas pré-carregados — sem tela de "Carregando..."
+- ✅ **Agenda** (`components/agenda/agenda-equipe.tsx`): barbeiro, data, setas e Dia/Semana/Mês são estado local espelhado na URL
+  (`navegacao-local.tsx`, no lugar de `transicao.tsx`). Cache por visão + período com os dois barbeiros: filtrar barbeiro não busca nada
+- ✅ **Financeiro** (`components/admin/financeiro.tsx`): destaque na hora, esqueleto só nos cards, cache por período. Barbeiro é
+  mandado ao Painel e as RPCs continuam recusando quem não é admin (42501)
+- ✅ **Assistente único** (`components/agenda/assistente.tsx`) para `/app/agendar` e `/admin/agenda/novo` (substitui
+  `agendar-cliente.tsx` e o assistente por URL): na equipe há antes o passo Cliente (busca local por nome/telefone) e os créditos
+  são buscados sem travar a troca de passo. Horário tocado na grade vai direto à confirmação, ou avisa se não couber o serviço
+  - Ao sair da tela o assistente zera: o Next guarda telas escondidas com o estado, e ele poderia reabrir no último passo
+- ✅ **iPhone**: `< Início` encoberto. O Next só volta ao topo se o início da página não estiver "visível", e contava como visível
+  a área atrás do cabeçalho fixo → `scroll-padding-top` no `html`. O cabeçalho fixo (equipe e cliente) também respeita o notch
+- ✅ Cabeçalho fixo acima da grade da agenda (os blocos passavam por cima dele ao rolar). `connection()` no layout da equipe:
+  a sessão só é lida na visita, não no prefetch
+- ✅ Agenda e Financeiro no celular: setas e título em linha própria (o seletor Dia/Semana/Mês encobria a seta e a data)
+- ✅ Sem mudança no banco. Validação: `typecheck`, `lint`, `next build` e roteiro no Chrome (390×844, notch simulado) contra um
+  **Supabase simulado** com 400 ms por consulta: abas, filtros, financeiro, assistente (equipe e cliente), concluir/falta, voltar, falha de rede
+- ⏳ Testar no iPhone com os dados reais: troca de abas, gesto de voltar no assistente e `< Início` em todas as telas
+
 ## Decisões em aberto ❓
 - ❓ Avulso entra no caixa pela **data do atendimento** (concluir no dia seguinte não muda o dia da entrada). Ok, ou usar a data da conclusão?
 - ❓ Avulso concluído **sem forma de pagamento** (só por chamada direta à RPC; o app exige) aparece como "Não informada" no caixa.

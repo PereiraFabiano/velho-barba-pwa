@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition } from 'react'
 import { CalendarCheck, Loader2 } from 'lucide-react'
 import { desbloquearDiaAction } from '@/lib/actions/agenda'
+import { recarregarAtivas } from '@/lib/cache-consultas'
 import { MENSAGEM_OFFLINE, useOnline } from '@/lib/conexao'
 
 /**
@@ -39,7 +40,8 @@ export function DesbloquearDia({
     startTransition(async () => {
       try {
         const r = await desbloquearDiaAction({ id: blockId, data, barber_id: barberId })
-        if (!r.ok) setErro(r.mensagem)
+        if (r.ok) await recarregarAtivas()
+        else setErro(r.mensagem)
       } catch {
         setErro('Sem conexão. Tente de novo.')
       } finally {
