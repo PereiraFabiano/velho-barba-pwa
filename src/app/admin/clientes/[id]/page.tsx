@@ -17,6 +17,7 @@ import { VoltarEquipe } from '@/components/ui/voltar'
 import { BarraCreditos, DataPagamento, Validade, disponivel } from '@/components/ui/creditos'
 import { ListaHistorico } from '@/components/ui/historico'
 import { BaixaRapida } from '@/components/admin/baixa-rapida'
+import { CadernetaCliente } from '@/components/admin/caderneta-cliente'
 import { ConviteCliente } from '@/components/admin/convite'
 import { Estornar } from '@/components/admin/estornar'
 
@@ -144,6 +145,10 @@ async function Perfil({ params, searchParams }: PageProps<'/admin/clientes/[id]'
         <PackagePlus className="size-5" aria-hidden />
         {ativos.length ? 'Renovar / novo pacote' : 'Ativar pacote'}
       </Link>
+
+      <CadernetaCliente
+        cliente={{ id: cliente.id, nome: cliente.nome_completo, telefone: cliente.telefone }}
+      />
 
       {/* Histórico */}
       <section className="space-y-3">

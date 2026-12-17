@@ -1,13 +1,34 @@
 'use client'
 
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, type ReactNode } from 'react'
-import { Armchair, ChevronLeft, ChevronRight, Package, Receipt, Scissors, TrendingUp, Wallet } from 'lucide-react'
+import {
+  Armchair,
+  BookOpen,
+  CalendarRange,
+  ChevronLeft,
+  ChevronRight,
+  HandCoins,
+  Package,
+  Receipt,
+  Scissors,
+  ShoppingBag,
+  TrendingUp,
+  Wallet,
+} from 'lucide-react'
 import { dataDaUrl } from '@/lib/agenda'
 import { precarregar, useConsulta } from '@/lib/cache-consultas'
-import { consultaBarbeiros, consultaCadeiras, consultaCaixa } from '@/lib/consultas-equipe'
+import {
+  consultaAReceber,
+  consultaBarbeiros,
+  consultaCadeiras,
+  consultaCaixa,
+  consultaResumoCaixa,
+} from '@/lib/consultas-equipe'
 import {
   FORMAS_PAGAMENTO,
+  formatarData,
   formatarDataAmigavel,
   formatarDiaMes,
   formatarDiaSemana,
@@ -19,15 +40,16 @@ import {
   primeiroNome,
   somarDias,
 } from '@/lib/format'
-import { corDoBarbeiro, deslocar, gradeDoMes, inicioDaSemana, type CorBarbeiro } from '@/lib/planner'
+import { corDoBarbeiro, deslocar, gradeDoMes, inicioDaSemana, somarMeses, type CorBarbeiro } from '@/lib/planner'
 import type { EntradaCaixa, FormaPagamento } from '@/types/database'
 import { Esqueleto, FalhaConsulta } from '@/components/admin/estado-consulta'
 import { usePerfilEquipe } from '@/components/admin/perfil-equipe'
+import { MiniCalendarioCaixa } from '@/components/agenda/mini-calendario'
 import { LinkLocal, ProvedorNavegacaoLocal, useFiltrosUrl } from '@/components/agenda/navegacao-local'
 import { SeletorData } from '@/components/agenda/seletor-data'
 
 type Periodo = 'dia' | 'semana' | 'mes'
-type Aba = 'caixa' | 'cadeiras'
+type Aba = 'caixa' | 'cadeiras' | 'receber'
 
 const ROTULO_PERIODO: Record<Periodo, string> = { dia: 'Dia', semana: 'Semana', mes: 'Mês' }
 
@@ -66,13 +88,21 @@ function FinanceiroAdmin() {
   const hoje = hojeSP()
   const pedido = sp.get('periodo')
   const periodo: Periodo = pedido === 'semana' || pedido === 'mes' ? pedido : 'dia'
-  const aba: Aba = sp.get('aba') === 'cadeiras' ? 'cadeiras' : 'caixa'
+  const abaUrl = sp.get('aba')
+  const aba: Aba = abaUrl === 'cadeiras' || abaUrl === 'receber' ? abaUrl : 'caixa'
   const data = dataDaUrl(sp.get('data'), hoje)
   const { de, ate } = intervalo(periodo, data)
+
+  // Mini-calendário: mês navegável à parte (?mes=AAAA-MM); padrão = mês da data exibida
+  const mesUrl = sp.get('mes')
+  const mesMini = mesUrl && /^\d{4}-(0[1-9]|1[0-2])$/.test(mesUrl) ? mesUrl : data.slice(0, 7)
+  const resumoMes = useConsulta(consultaResumoCaixa(mesMini), busca)
 
   // Próximos toques prováveis: a outra aba e os outros períodos da mesma data
   useEffect(() => {
     const espera = window.setTimeout(() => {
+      precarregar(consultaAReceber)
+      for (const n of [-1, 1]) precarregar(consultaResumoCaixa(somarMeses(`${mesMini}-01`, n).slice(0, 7)))
       precarregar(aba === 'caixa' ? consultaCadeiras(de, ate) : consultaCaixa(de, ate))
       for (const p of ['dia', 'semana', 'mes'] as const) {
         const i = intervalo(p, data)
@@ -80,11 +110,29 @@ function FinanceiroAdmin() {
       }
     }, 800)
     return () => window.clearTimeout(espera)
-  }, [aba, data, de, ate])
+  }, [aba, data, de, ate, mesMini])
   const contemHoje = de <= hoje && hoje <= ate
 
-  const url = (m: { periodo?: Periodo; data?: string; aba?: Aba }) =>
-    `/admin/financeiro?${new URLSearchParams({ periodo: m.periodo ?? periodo, data: m.data ?? data, aba: m.aba ?? aba })}`
+  const url = (m: { periodo?: Periodo; data?: string; aba?: Aba; mes?: string }) =>
+    `/admin/financeiro?${new URLSearchParams({
+      periodo: m.periodo ?? periodo,
+      data: m.data ?? data,
+      aba: m.aba ?? aba,
+      ...(m.mes ? { mes: m.mes } : {}),
+    })}`
+
+  const miniCalendario = (
+    <MiniCalendarioCaixa
+      mes={mesMini}
+      dias={resumoMes.dados}
+      falhou={resumoMes.erro && !resumoMes.dados}
+      de={de}
+      ate={ate}
+      hoje={hoje}
+      linkDia={(d) => url({ data: d, periodo: 'dia' })}
+      linkMes={(m) => url({ mes: m })}
+    />
+  )
 
   return (
     <ProvedorNavegacaoLocal navegar={navegar}>
@@ -93,82 +141,111 @@ function FinanceiroAdmin() {
         <div
           role="tablist"
           aria-label="Seções"
-          className="grid grid-cols-2 gap-1 rounded-xl border border-zinc-800 bg-zinc-900 p-1"
+          className="grid grid-cols-3 gap-1 rounded-xl border border-zinc-800 bg-zinc-900 p-1"
         >
           {(
             [
-              { valor: 'caixa', rotulo: 'Caixa', Icone: Wallet },
-              { valor: 'cadeiras', rotulo: 'Desempenho por cadeira', Icone: Armchair },
+              { valor: 'caixa', curto: 'Caixa', rotulo: 'Caixa', Icone: Wallet },
+              { valor: 'cadeiras', curto: 'Cadeiras', rotulo: 'Desempenho por cadeira', Icone: Armchair },
+              { valor: 'receber', curto: 'A receber', rotulo: 'A receber (Caderneta)', Icone: HandCoins },
             ] as const
-          ).map(({ valor, rotulo, Icone }) => (
+          ).map(({ valor, curto, rotulo, Icone }) => (
             <LinkLocal
               key={valor}
               role="tab"
               aria-selected={aba === valor}
+              aria-label={rotulo}
               href={url({ aba: valor })}
               ativo={aba === valor}
               classeAtivo="bg-amber-500 font-semibold text-zinc-950"
               classeInativo="text-zinc-400 hover:text-zinc-100"
-              className="flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm transition"
+              className="flex items-center justify-center gap-2 rounded-lg px-2 py-2 text-sm transition"
             >
-              <Icone className="size-4" aria-hidden />
-              {rotulo}
+              <Icone className="size-4 shrink-0" aria-hidden />
+              <span className="md:hidden">{curto}</span>
+              <span className="hidden md:inline">{rotulo}</span>
             </LinkLocal>
           ))}
         </div>
 
-        {/* Período: Dia (hoje, padrão) / Semana / Mês + setas + data específica */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Período" className="flex rounded-xl border border-zinc-800 bg-zinc-900 p-1">
-            {(['dia', 'semana', 'mes'] as const).map((p) => (
-              <LinkLocal
-                key={p}
-                href={url({ periodo: p })}
-                ativo={p === periodo}
-                classeAtivo="bg-zinc-100 font-semibold text-zinc-950"
-                classeInativo="text-zinc-400 hover:text-zinc-100"
-                className="rounded-lg px-3 py-1.5 text-sm transition"
-              >
-                {p === 'dia' && data === hoje ? 'Hoje' : ROTULO_PERIODO[p]}
-              </LinkLocal>
-            ))}
-          </div>
-          <div className="order-first flex min-w-0 basis-full items-center gap-2 md:order-none md:flex-1 md:basis-0">
-            <LinkLocal
-              href={url({ data: deslocar(periodo, data, -1) })}
-              aria-label="Período anterior"
-              className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
-            >
-              <ChevronLeft className="size-5" aria-hidden />
-            </LinkLocal>
-            <div className="min-w-0 flex-1 text-center">
-              <p className="truncate font-semibold first-letter:uppercase">{tituloPeriodo(periodo, de, ate, hoje)}</p>
-              {!contemHoje && (
-                <LinkLocal href={url({ data: hoje, periodo: 'dia' })} className="text-xs text-amber-400">
-                  Voltar para hoje
-                </LinkLocal>
-              )}
-            </div>
-            <LinkLocal
-              href={url({ data: deslocar(periodo, data, 1) })}
-              aria-label="Próximo período"
-              className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
-            >
-              <ChevronRight className="size-5" aria-hidden />
-            </LinkLocal>
-          </div>
-          <SeletorData
-            valor={data}
-            base="/admin/financeiro"
-            extras={{ periodo: 'dia', aba }}
-            rotulo="Data específica"
-          />
-        </div>
-
-        {aba === 'caixa' ? (
-          <Caixa de={de} ate={ate} varioDias={de !== ate} gatilho={busca} />
+        {aba === 'receber' ? (
+          <AReceber gatilho={busca} />
         ) : (
-          <Cadeiras de={de} ate={ate} gatilho={busca} />
+          <>
+            {/* Celular: mini-calendário recolhível no topo */}
+            <details className="rounded-2xl border border-zinc-800 bg-zinc-900/60 md:hidden">
+              <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm text-zinc-300">
+                <CalendarRange className="size-4 text-amber-400" aria-hidden />
+                <span className="flex-1 first-letter:uppercase">Calendário de {formatarMesAno(`${mesMini}-01`)}</span>
+              </summary>
+              <div className="border-t border-zinc-800 p-4">{miniCalendario}</div>
+            </details>
+
+            <div className="md:grid md:grid-cols-[15rem_minmax(0,1fr)] md:items-start md:gap-5">
+              <aside
+                className="hidden rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 md:sticky md:top-20 md:block"
+                aria-label="Calendário do mês"
+              >
+                {miniCalendario}
+              </aside>
+
+              <div className="min-w-0 space-y-5">
+                {/* Período: Dia (hoje, padrão) / Semana / Mês + setas + data específica */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div role="group" aria-label="Período" className="flex rounded-xl border border-zinc-800 bg-zinc-900 p-1">
+                    {(['dia', 'semana', 'mes'] as const).map((p) => (
+                      <LinkLocal
+                        key={p}
+                        href={url({ periodo: p })}
+                        ativo={p === periodo}
+                        classeAtivo="bg-zinc-100 font-semibold text-zinc-950"
+                        classeInativo="text-zinc-400 hover:text-zinc-100"
+                        className="rounded-lg px-3 py-1.5 text-sm transition"
+                      >
+                        {p === 'dia' && data === hoje ? 'Hoje' : ROTULO_PERIODO[p]}
+                      </LinkLocal>
+                    ))}
+                  </div>
+                  <div className="order-first flex min-w-0 basis-full items-center gap-2 md:order-none md:flex-1 md:basis-0">
+                    <LinkLocal
+                      href={url({ data: deslocar(periodo, data, -1) })}
+                      aria-label="Período anterior"
+                      className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
+                    >
+                      <ChevronLeft className="size-5" aria-hidden />
+                    </LinkLocal>
+                    <div className="min-w-0 flex-1 text-center">
+                      <p className="truncate font-semibold first-letter:uppercase">{tituloPeriodo(periodo, de, ate, hoje)}</p>
+                      {!contemHoje && (
+                        <LinkLocal href={url({ data: hoje, periodo: 'dia' })} className="text-xs text-amber-400">
+                          Voltar para hoje
+                        </LinkLocal>
+                      )}
+                    </div>
+                    <LinkLocal
+                      href={url({ data: deslocar(periodo, data, 1) })}
+                      aria-label="Próximo período"
+                      className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 text-zinc-300 hover:border-zinc-700"
+                    >
+                      <ChevronRight className="size-5" aria-hidden />
+                    </LinkLocal>
+                  </div>
+                  <SeletorData
+                    valor={data}
+                    base="/admin/financeiro"
+                    extras={{ periodo: 'dia', aba }}
+                    rotulo="Data específica"
+                  />
+                </div>
+
+                {aba === 'caixa' ? (
+                  <Caixa de={de} ate={ate} varioDias={de !== ate} gatilho={busca} />
+                ) : (
+                  <Cadeiras de={de} ate={ate} gatilho={busca} />
+                )}
+              </div>
+            </div>
+          </>
         )}
       </div>
     </ProvedorNavegacaoLocal>
@@ -177,13 +254,28 @@ function FinanceiroAdmin() {
 
 // --- Caixa -----------------------------------------------------------------------------
 
+/** Como cada origem aparece no extrato. */
+const ORIGEM: Record<EntradaCaixa['origem'], { selo: string; classe: string; quem: string }> = {
+  avulso: { selo: 'AVULSO', classe: 'bg-zinc-700 text-zinc-100', quem: 'com' },
+  produto: { selo: 'PRODUTO/BEBIDA', classe: 'bg-sky-400 text-zinc-950', quem: 'vendido por' },
+  pacote: { selo: 'VENDA DE PACOTE', classe: 'bg-amber-400 text-zinc-950', quem: 'vendido por' },
+  caderneta: { selo: 'CADERNETA', classe: 'bg-emerald-400 text-zinc-950', quem: 'recebido por' },
+}
+
 const ROTULO_FORMA = (f: FormaPagamento | null) => (f ? FORMAS_PAGAMENTO[f] : 'Não informada')
 
 function EsqueletoCaixa() {
   return (
     <div role="status" aria-label="Carregando caixa" className="space-y-5">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {['Total de entradas', 'Avulsos', 'Pacotes pagos', 'Ticket médio'].map((r) => (
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        {[
+          'Total de entradas',
+          'Avulsos',
+          'Produtos e bebidas',
+          'Pacotes pagos',
+          'Cadernetas recebidas',
+          'Ticket médio',
+        ].map((r) => (
           <div key={r} className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4">
             <p className="text-xs text-zinc-400">{r}</p>
             <div className="mt-2 h-6 w-24 animate-pulse rounded bg-zinc-800" />
@@ -213,12 +305,16 @@ function Caixa({ de, ate, varioDias, gatilho }: { de: string; ate: string; vario
   const qtdAvulsos = soma((r) => r.origem === 'avulso', 'quantidade')
   const pacotes = soma((r) => r.origem === 'pacote', 'total_centavos')
   const qtdPacotes = soma((r) => r.origem === 'pacote', 'quantidade')
+  const produtos = soma((r) => r.origem === 'produto', 'total_centavos')
+  const qtdProdutos = soma((r) => r.origem === 'produto', 'quantidade')
+  const cadernetas = soma((r) => r.origem === 'caderneta', 'total_centavos')
+  const qtdCadernetas = soma((r) => r.origem === 'caderneta', 'quantidade')
   const descontos = resumo
     .filter((r) => r.origem === 'avulso')
     .reduce((n, r) => n + Math.max(Number(r.total_tabela_centavos) - Number(r.total_centavos), 0), 0)
   const ticket = entradas ? Math.round(total / entradas) : 0
 
-  // Por forma de pagamento (pacotes + avulsos), maior primeiro
+  // Por forma de pagamento (todas as origens), maior primeiro
   const porForma = new Map<FormaPagamento | null, { total: number; qtd: number }>()
   for (const r of resumo) {
     const atual = porForma.get(r.forma_pagamento) ?? { total: 0, qtd: 0 }
@@ -232,7 +328,7 @@ function Caixa({ de, ate, varioDias, gatilho }: { de: string; ate: string; vario
   return (
     <div className="space-y-5">
       {falha}
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <Kpi
           Icone={TrendingUp}
           rotulo="Total de entradas"
@@ -247,10 +343,22 @@ function Caixa({ de, ate, varioDias, gatilho }: { de: string; ate: string; vario
           detalhe={`${qtdAvulsos} ${qtdAvulsos === 1 ? 'atendimento' : 'atendimentos'}${descontos > 0 ? ` · ${formatarMoeda(descontos)} em descontos` : ''}`}
         />
         <Kpi
+          Icone={ShoppingBag}
+          rotulo="Produtos e bebidas"
+          valor={formatarMoeda(produtos)}
+          detalhe={`${qtdProdutos} ${qtdProdutos === 1 ? 'venda' : 'vendas'} no balcão`}
+        />
+        <Kpi
           Icone={Package}
           rotulo="Pacotes pagos"
           valor={formatarMoeda(pacotes)}
           detalhe={`${qtdPacotes} ${qtdPacotes === 1 ? 'venda' : 'vendas'}`}
+        />
+        <Kpi
+          Icone={BookOpen}
+          rotulo="Cadernetas recebidas"
+          valor={formatarMoeda(cadernetas)}
+          detalhe={`${qtdCadernetas} ${qtdCadernetas === 1 ? 'pagamento' : 'pagamentos'}`}
         />
         <Kpi Icone={Receipt} rotulo="Ticket médio" valor={formatarMoeda(ticket)} detalhe="por entrada" />
       </dl>
@@ -296,9 +404,10 @@ function Caixa({ de, ate, varioDias, gatilho }: { de: string; ate: string; vario
           </p>
         )}
         <p className="text-[11px] leading-relaxed text-zinc-600">
-          Regime de caixa: entram os avulsos concluídos (pelo valor efetivamente cobrado, na data do atendimento) e os
-          pacotes pagos (pela data de pagamento, incluindo renovações e cadernetas migradas). Atendimentos que usam
-          crédito de pacote não são entrada — o dinheiro entrou na venda do pacote.
+          Regime de caixa: entram os avulsos pagos na hora (pelo valor efetivamente cobrado, na data do atendimento), as
+          vendas de produtos e bebidas, os pacotes pagos (pela data de pagamento) e os pagamentos de caderneta (pela data
+          em que o cliente pagou). O que foi lançado na caderneta não entra no dia do consumo, e atendimento que usa
+          crédito de pacote não é entrada — o dinheiro entrou na venda do pacote.
         </p>
       </section>
     </div>
@@ -325,33 +434,38 @@ function ExtratoLista({ extrato, varioDias }: { extrato: EntradaCaixa[]; varioDi
             <ul className="divide-y divide-zinc-800">
               {doDia.map((e) => {
                 const desconto = e.valor_tabela_centavos !== null && e.valor_tabela_centavos > e.valor_centavos
+                const origem = ORIGEM[e.origem]
+                const caderneta = e.origem === 'caderneta'
                 return (
                   <li key={`${e.origem}-${e.id}`} className="flex items-center gap-3 px-4 py-3">
                     <span className="w-11 shrink-0 text-sm text-zinc-400 tabular-nums">{formatarHora(e.momento)}</span>
                     <div className="min-w-0 flex-1">
-                      <p className="flex items-center gap-1.5">
+                      <p className={caderneta ? '' : 'flex items-center gap-1.5'}>
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide ${
-                            e.origem === 'pacote' ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-700 text-zinc-100'
-                          }`}
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide whitespace-nowrap ${origem.classe}`}
                         >
-                          {e.origem === 'pacote' ? 'VENDA DE PACOTE' : 'AVULSO'}
+                          {origem.selo}
                         </span>
-                        <span className="truncate font-medium">{e.cliente}</span>
+                        {/* "Pagamento de Caderneta — Nome" já traz o cliente: aparece inteiro */}
+                        <span className={caderneta ? 'mt-1 block font-medium' : 'truncate font-medium'}>
+                          {caderneta ? e.descricao : e.cliente}
+                        </span>
                       </p>
                       <p className="truncate text-xs text-zinc-500">
-                        {e.descricao}
-                        {e.profissional &&
-                          ` · ${e.origem === 'pacote' ? 'vendido por' : 'com'} ${primeiroNome(e.profissional)}`}
-                        {' · '}
-                        {ROTULO_FORMA(e.forma_pagamento)}
+                        {[
+                          caderneta ? null : e.descricao,
+                          e.profissional && `${origem.quem} ${primeiroNome(e.profissional)}`,
+                          ROTULO_FORMA(e.forma_pagamento),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
                       <p className="font-semibold tabular-nums">{formatarMoeda(e.valor_centavos)}</p>
                       {desconto && (
                         <p className="text-[11px] text-zinc-500 tabular-nums">
-                          tabela <span className="line-through">{formatarMoeda(e.valor_tabela_centavos!)}</span>
+                          {caderneta ? 'fatura' : 'tabela'} <span className="line-through">{formatarMoeda(e.valor_tabela_centavos!)}</span>
                         </p>
                       )}
                     </div>
@@ -389,6 +503,70 @@ function Kpi({
       </dt>
       <dd className="mt-1 text-xl font-semibold tabular-nums">{valor}</dd>
       <dd className="text-xs text-zinc-500">{detalhe}</dd>
+    </div>
+  )
+}
+
+// --- A receber (caderneta) ------------------------------------------------------------------
+
+function AReceber({ gatilho }: { gatilho: string }) {
+  const consulta = useConsulta(consultaAReceber, gatilho)
+  const falha = consulta.erro && (
+    <FalhaConsulta desatualizado={Boolean(consulta.dados)} aoTentar={consulta.tentarDeNovo} />
+  )
+  if (!consulta.dados) {
+    return (
+      falha || (
+        <div role="status" aria-label="Carregando cadernetas" className="space-y-4">
+          <Esqueleto className="h-24" />
+          <Esqueleto className="h-56" />
+        </div>
+      )
+    )
+  }
+  const clientes = consulta.dados
+  const total = clientes.reduce((s, c) => s + c.saldo_centavos, 0)
+
+  return (
+    <div className="space-y-4">
+      {falha}
+      <div className="rounded-2xl border border-amber-500/40 bg-amber-500/5 p-4">
+        <p className="flex items-center gap-1.5 text-xs text-zinc-400">
+          <HandCoins className="size-3.5 text-amber-400" aria-hidden />
+          Total a receber em aberto
+        </p>
+        <p className="mt-1 text-2xl font-semibold tabular-nums">{formatarMoeda(total)}</p>
+        <p className="text-xs text-zinc-500">
+          {clientes.length} {clientes.length === 1 ? 'cliente' : 'clientes'} com caderneta em aberto
+        </p>
+      </div>
+
+      {clientes.length ? (
+        <ul className="divide-y divide-zinc-800 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/60">
+          {clientes.map((c) => (
+            <li key={c.client_id} className="flex items-center gap-3 pr-4 transition hover:bg-zinc-900">
+              <Link href={`/admin/clientes/${c.client_id}`} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{c.nome}</span>
+                  <span className="block text-xs text-zinc-500">
+                    {c.itens} {c.itens === 1 ? 'item' : 'itens'} · desde {formatarData(c.desde)}
+                  </span>
+                </span>
+                <span className="shrink-0 font-semibold text-red-400 tabular-nums">- {formatarMoeda(c.saldo_centavos)}</span>
+                <ChevronRight className="size-4 shrink-0 text-zinc-600" aria-hidden />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="rounded-2xl border border-dashed border-zinc-800 p-6 text-center text-sm text-zinc-500">
+          Nenhuma caderneta em aberto.
+        </p>
+      )}
+      <p className="text-[11px] leading-relaxed text-zinc-600">
+        Toque no cliente para ver o extrato, enviar pelo WhatsApp ou receber. O valor só entra no caixa na data do
+        pagamento.
+      </p>
     </div>
   )
 }
@@ -437,7 +615,8 @@ function Cadeiras({ de, ate, gatilho }: { de: string; ate: string; gatilho: stri
         ))}
       </ul>
       <p className="text-[11px] leading-relaxed text-zinc-600">
-        Tempo de uso: duração dos atendimentos concluídos (pacote e avulso) e das baixas rápidas de pacote. Capacidade:
+        Tempo de uso: duração dos atendimentos concluídos (pacote e avulso, inclusive os lançados na caderneta) e das
+        baixas rápidas de pacote. Capacidade:
         expediente cadastrado de cada dia do período, sem o almoço e descontando folgas, bloqueios e feriados.
       </p>
     </div>

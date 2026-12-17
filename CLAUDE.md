@@ -15,7 +15,7 @@ PWA para uma barbearia com 2 barbeiros. Substitui as cadernetas de pacotes e ofe
 src/
   app/
     (auth)/login, (auth)/cadastro, (auth)/convite/[token]   # telas públicas de autenticação
-    auth/callback/route.ts   # troca ?code= por sessão (confirmação de e-mail)
+    auth/callback/route.ts   # troca ?code= por sessão (links de e-mail do Supabase)
     auth/sair/route.ts       # logout (POST no botão; GET quando o perfil está inativo)
     app/        # área do cliente  (role = client)
     admin/      # área da equipe   (role = barber | admin)
@@ -53,9 +53,12 @@ supabase/seed.sql      # dados 100% fictícios para desenvolvimento
 7. **Créditos**: `quantidade_usada + quantidade_reservada <= quantidade_total`, nunca negativos. Agendar com pacote **reserva**; concluir **consome** (reserva→usada); cancelar/faltar **libera** a reserva. Quando tudo é usado, o pacote vira `concluido` automaticamente (trigger).
 8. **Histórico imutável**: `package_usage_logs` é append-only (sem UPDATE/DELETE). Tipos: `consumo`, `estorno`, `migracao_inicial` (saldo trazido da caderneta).
 9. **Agenda**: um barbeiro não pode ter dois agendamentos `agendado` sobrepostos (exclusion constraint `appointments_sem_sobreposicao`). Agendamento `pacote` exige `client_package_id` do próprio cliente; `avulso` exige nulo.
-10. **Ninguém escreve direto** em `appointments`, `client_packages`, `client_package_credits` e `package_usage_logs` (nem a equipe): toda escrita passa por RPCs `security definer` que validam saldo, dono e horário.
+10. **Ninguém escreve direto** em `tab_entries`, `tab_payments`, `product_sales`, `product_sale_items`, `appointments`, `client_packages`, `client_package_credits` e `package_usage_logs` (nem a equipe): toda escrita passa por RPCs `security definer` que validam saldo, dono e horário.
 11. **Faturamento só para admin**: `client_packages.valor_pago_centavos` e os valores do avulso em `appointments` (`valor_centavos`, `preco_tabela_centavos`, `valor_cobrado_centavos`, `forma_pagamento`) não são legíveis pela API (privilégio por coluna); use `caixa_extrato` / `caixa_resumo` / `painel_financeiro` / `valores_pacotes` (admin) e `valores_agendamentos_abertos` (equipe, só avulsos em aberto).
-12. **Caixa = regime de caixa**: entram avulsos concluídos (valor efetivamente cobrado) e pacotes pela `data_pagamento`; atendimento que consome crédito de pacote nunca é entrada (mas conta no desempenho da cadeira). Observações internas (`appointments.observacao`, `package_usage_logs.observacao`) idem — equipe lê via `observacoes_agendamentos` / `historico_servicos`.
+12. **Caixa = regime de caixa**: entram avulsos concluídos e pagos na hora (valor efetivamente cobrado), vendas de produtos, pagamentos de caderneta e pacotes pela `data_pagamento`; atendimento que consome crédito de pacote nunca é entrada (mas conta no desempenho da cadeira). Observações internas (`appointments.observacao`, `package_usage_logs.observacao`) idem — equipe lê via `observacoes_agendamentos` / `historico_servicos`.
+13. **Produtos e bebidas** (`products`): leitura para autenticados, escrita só `admin`. Venda paga na hora (`vender_produtos`) entra no caixa do dia; nome e preço são copiados para a venda. Produto com histórico é desativado, nunca apagado (`remover_produto`).
+14. **Caderneta (conta mensal)**: `tab_entries` (consumo) e `tab_payments` (recebimentos), escrita só por RPC (`lancar_caderneta`, `receber_caderneta`, `excluir_lancamento_caderneta`). O consumo **não** entra no caixa; só o pagamento, na `data_pagamento`. Pagamento parcial abate do item mais antigo para o mais novo. Serviço na caderneta (`appointments.na_caderneta`) conta no desempenho da cadeira. Excluir lançamento: só `admin` e só se nada dele foi pago. Barbeiro lança e recebe, mas só lê itens em aberto; `tab_payments` e `product_sales` são do admin (o cliente vê os próprios recebimentos).
+15. **Cadastro sem confirmação de e-mail**: "Confirm email" fica desligado no Supabase; `/cadastro` e `/convite` entram direto em `/app`.
 
 ## Comandos
 - `npm run dev` — desenvolvimento

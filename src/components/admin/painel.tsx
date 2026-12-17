@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
   BellRing,
@@ -19,6 +19,7 @@ import {
   consultaFaturamento,
   consultaPainelDia,
   consultaPainelPacotes,
+  consultaValorAberto,
 } from '@/lib/consultas-equipe'
 import {
   dataSP,
@@ -39,6 +40,8 @@ import type { FormaPagamento } from '@/types/database'
 import { BotaoWhatsApp } from '@/components/ui/whatsapp'
 import { Esqueleto, FalhaConsulta } from '@/components/admin/estado-consulta'
 import { usePerfilEquipe } from '@/components/admin/perfil-equipe'
+import { AcoesAgendamento } from '@/components/agenda/acoes-agendamento'
+import { Folha } from '@/components/ui/folha'
 
 /** Janela do alerta de vencimento (pacotes com prazo). */
 const DIAS_ALERTA_VENCIMENTO = 7
@@ -87,6 +90,8 @@ function Dia() {
   const deHoje = agendamentos.filter((a) => dataSP(a.data_hora_inicio) === hoje)
   const deAmanha = agendamentos.filter((a) => dataSP(a.data_hora_inicio) === amanha && a.status === 'agendado')
   const proximos = deHoje.filter((a) => a.status === 'agendado' && Date.parse(a.data_hora_fim) > agoraMs)
+
+  const aguardando = deHoje.filter((a) => a.status === 'agendado' && Date.parse(a.data_hora_fim) <= agoraMs)
 
   const contar = (lista: typeof deHoje) => ({
     agendados: lista.filter((a) => a.status === 'agendado').length,
@@ -173,10 +178,28 @@ function Dia() {
         </ul>
       )}
 
+      {aguardando.length > 0 && (
+        <Lista titulo="Aguardando conclusão" Icone={CheckCircle2}>
+          {aguardando.map((a) => (
+            <ItemAgendamento key={a.id} a={a} barbeiro={nomeBarbeiro(a.barber_id)} acao={<Concluir a={a} />} />
+          ))}
+        </Lista>
+      )}
+
       {proximos.length > 0 && (
         <Lista titulo="Próximos de hoje" Icone={Clock}>
           {proximos.map((a) => (
-            <ItemAgendamento key={a.id} a={a} barbeiro={nomeBarbeiro(a.barber_id)} acao={lembrete(a)} />
+            <ItemAgendamento
+              key={a.id}
+              a={a}
+              barbeiro={nomeBarbeiro(a.barber_id)}
+              acao={
+                <>
+                  <Concluir a={a} />
+                  {lembrete(a)}
+                </>
+              }
+            />
           ))}
         </Lista>
       )}
@@ -189,6 +212,60 @@ function Dia() {
         </Lista>
       )}
     </section>
+  )
+}
+
+type AgendamentoDoPainel = {
+  id: string
+  data_hora_inicio: string
+  tipo: 'pacote' | 'avulso'
+  client_id: string
+  services: { nome: string } | null
+  cliente: { nome_completo: string } | null
+}
+
+/** Concluir sem sair do painel: as mesmas ações do card da agenda (cobrança, caderneta, produto, falta). */
+function Concluir({ a }: { a: AgendamentoDoPainel }) {
+  const [aberto, setAberto] = useState(false)
+  const nome = a.cliente?.nome_completo ?? 'Cliente'
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setAberto(true)}
+        aria-label={`Concluir atendimento de ${nome}`}
+        className="shrink-0 rounded-xl border border-amber-500/50 px-3 py-2 text-sm font-medium text-amber-300 transition active:scale-95"
+      >
+        Concluir
+      </button>
+      {aberto && (
+        <Folha
+          titulo={nome}
+          subtitulo={`${formatarHora(a.data_hora_inicio)} · ${a.services?.nome ?? 'Serviço'} · ${a.tipo === 'pacote' ? 'Pacote' : 'Avulso'}`}
+          aoFechar={() => setAberto(false)}
+        >
+          <AcoesDoPainel a={a} nome={nome} />
+        </Folha>
+      )}
+    </>
+  )
+}
+
+function AcoesDoPainel({ a, nome }: { a: AgendamentoDoPainel; nome: string }) {
+  const avulso = a.tipo === 'avulso'
+  const valor = useConsulta(avulso ? consultaValorAberto(a.id) : null)
+  // O valor combinado pré-preenche a cobrança: as ações só abrem depois que ele chega
+  if (avulso && !valor.dados) {
+    return valor.erro ? <FalhaConsulta aoTentar={valor.tentarDeNovo} /> : <Esqueleto className="h-28" />
+  }
+  return (
+    <AcoesAgendamento
+      id={a.id}
+      podeFinalizar
+      tipo={a.tipo}
+      valorCentavos={valor.dados?.[0]?.valor_centavos ?? null}
+      cliente={{ id: a.client_id, nome }}
+    />
   )
 }
 
@@ -387,7 +464,10 @@ function Faturamento({ hoje }: { hoje: string }) {
   const [dados] = consulta.dados
   const pacotes = dados?.receita_pacotes_centavos ?? 0
   const avulsos = dados?.receita_avulsos_centavos ?? 0
-  const total = pacotes + avulsos
+  // ?? 0: um banco ainda sem o patch de 17/12 não devolve estas colunas
+  const produtos = dados?.receita_produtos_centavos ?? 0
+  const cadernetas = dados?.receita_cadernetas_centavos ?? 0
+  const total = pacotes + avulsos + produtos + cadernetas
   const pct = (v: number) => (total ? Math.round((v / total) * 100) : 0)
   const formas = Object.entries(dados?.pacotes_por_forma ?? {})
     .filter(([, f]) => f && f.quantidade > 0)
@@ -429,6 +509,20 @@ function Faturamento({ hoje }: { hoje: string }) {
             {dados?.avulsos_concluidos ?? 0} concluído{dados?.avulsos_concluidos === 1 ? '' : 's'} · {pct(avulsos)}%
           </dd>
         </div>
+        <div className="rounded-xl bg-zinc-950/60 p-3">
+          <dt className="text-xs text-zinc-500">Produtos e bebidas</dt>
+          <dd className="mt-1 font-semibold tabular-nums">{formatarMoeda(produtos)}</dd>
+          <dd className="text-xs text-zinc-500">
+            {dados?.vendas_produtos ?? 0} venda{dados?.vendas_produtos === 1 ? '' : 's'} · {pct(produtos)}%
+          </dd>
+        </div>
+        <div className="rounded-xl bg-zinc-950/60 p-3">
+          <dt className="text-xs text-zinc-500">Cadernetas recebidas</dt>
+          <dd className="mt-1 font-semibold tabular-nums">{formatarMoeda(cadernetas)}</dd>
+          <dd className="text-xs text-zinc-500">
+            {dados?.cadernetas_recebidas ?? 0} pagamento{dados?.cadernetas_recebidas === 1 ? '' : 's'} · {pct(cadernetas)}%
+          </dd>
+        </div>
       </dl>
 
       {formas.length > 0 && (
@@ -441,7 +535,7 @@ function Faturamento({ hoje }: { hoje: string }) {
       )}
       <p className="text-[11px] text-zinc-600">
         Pacotes pela data de pagamento (inclui renovações e cadernetas migradas com pagamento no mês); avulsos pelos
-        atendimentos concluídos, pelo valor efetivamente cobrado.
+        atendimentos concluídos e pagos na hora; cadernetas pela data em que o cliente pagou.
       </p>
     </div>
   )

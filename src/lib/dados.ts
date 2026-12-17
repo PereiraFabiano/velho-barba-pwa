@@ -119,6 +119,21 @@ export async function historicoDoCliente(supabase: Supabase, clientId: string, l
   )
 }
 
+/** Itens em aberto da caderneta (conta mensal), do mais antigo para o mais novo — a ordem em que são abatidos. */
+export async function cadernetaEmAberto(supabase: Supabase, clientId: string) {
+  return exigir(
+    await supabase
+      .from('tab_entries')
+      .select('id, tipo, descricao, quantidade, valor_total_centavos, valor_abatido_centavos, data_hora, appointment_id')
+      .eq('client_id', clientId)
+      .eq('status', 'em_aberto')
+      .order('data_hora')
+      .order('created_at')
+      .order('id'),
+    'caderneta',
+  )
+}
+
 // --- Agenda -----------------------------------------------------------------------
 
 /** Barbeiros ativos (via RPC: clientes não leem profiles da equipe). */

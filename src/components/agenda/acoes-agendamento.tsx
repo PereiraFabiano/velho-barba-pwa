@@ -1,12 +1,14 @@
 'use client'
 
 import { useRef, useState, useTransition } from 'react'
-import { CheckCircle2, Loader2, UserX, X } from 'lucide-react'
+import { Beer, CheckCircle2, Loader2, UserX, X } from 'lucide-react'
 import { cancelarAgendamentoAction, concluirAvulsoAction, finalizarAgendamentoAction } from '@/lib/actions/agenda'
 import { recarregarAtivas } from '@/lib/cache-consultas'
 import { MENSAGEM_OFFLINE, useOnline } from '@/lib/conexao'
-import { centavosParaReais, FORMAS_PAGAMENTO, formatarMoeda, reaisParaCentavos } from '@/lib/format'
-import type { FormaPagamento, TipoAgendamento } from '@/types/database'
+import { centavosParaReais, formatarMoeda, reaisParaCentavos } from '@/lib/format'
+import type { TipoAgendamento } from '@/types/database'
+import { EscolhaForma, type FormaOuCaderneta } from '@/components/admin/forma-pagamento'
+import { BotaoProdutos, type ClienteVenda } from '@/components/admin/lancar-produtos'
 
 type Acao = 'concluido' | 'nao_compareceu' | 'cancelado'
 
@@ -18,7 +20,8 @@ const CONFIRMACAO: Record<Exclude<Acao, 'concluido'>, string> = {
 /**
  * Ações rápidas da equipe no card da agenda.
  * Concluir pacote: 1 toque (consome o crédito reservado; dá para estornar no perfil do cliente).
- * Concluir avulso: confirma o valor cobrado (desconto na hora) e a forma de pagamento.
+ * Concluir avulso: confirma o valor cobrado (desconto na hora) e a forma de pagamento — ou lança na caderneta.
+ * "+ Produto / Bebida": o que o cliente consumiu durante o atendimento (pago na hora ou na caderneta).
  * Falta/Cancelar: pedem confirmação. Trava síncrona contra toque duplo.
  */
 export function AcoesAgendamento({
@@ -26,24 +29,36 @@ export function AcoesAgendamento({
   podeFinalizar,
   tipo,
   valorCentavos,
+  cliente,
 }: {
   id: string
   podeFinalizar: boolean
   tipo: TipoAgendamento
   /** Valor combinado do avulso (pré-preenche a cobrança). */
   valorCentavos: number | null
+  cliente: ClienteVenda
 }) {
   const [pendente, startTransition] = useTransition()
   const [emAndamento, setEmAndamento] = useState<Acao | null>(null)
   const [confirmando, setConfirmando] = useState<Exclude<Acao, 'concluido'> | null>(null)
   const [cobrando, setCobrando] = useState(false)
   const [valor, setValor] = useState(centavosParaReais(valorCentavos ?? 0))
-  const [forma, setForma] = useState<FormaPagamento | null>(null)
+  const [forma, setForma] = useState<FormaOuCaderneta | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const travado = useRef(false)
   const online = useOnline()
   const avulso = tipo === 'avulso'
   const valorDigitado = reaisParaCentavos(valor)
+
+  const botaoProdutos = podeFinalizar && (
+    <BotaoProdutos
+      cliente={cliente}
+      appointmentId={id}
+      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-zinc-700 px-3 py-2.5 text-sm text-zinc-300 transition hover:border-zinc-600 active:scale-[0.99]"
+    >
+      <Beer className="size-4 text-amber-400" aria-hidden />+ Produto / Bebida
+    </BotaoProdutos>
+  )
 
   function concluirAvulso() {
     if (travado.current) return
@@ -144,27 +159,11 @@ export function AcoesAgendamento({
             {desconto > 0 && <span className="text-amber-300"> · desconto de {formatarMoeda(desconto)}</span>}
           </p>
         </div>
-        <fieldset>
-          <legend className="mb-1.5 text-sm font-medium text-zinc-300">Forma de pagamento</legend>
-          <div role="radiogroup" className="grid grid-cols-2 gap-2">
-            {(Object.keys(FORMAS_PAGAMENTO) as FormaPagamento[]).map((f) => (
-              <button
-                key={f}
-                type="button"
-                role="radio"
-                aria-checked={forma === f}
-                onClick={() => setForma(f)}
-                className={`rounded-lg border px-3 py-2.5 text-sm transition active:scale-95 ${
-                  forma === f
-                    ? 'border-amber-500 bg-amber-500/10 font-semibold text-amber-300'
-                    : 'border-zinc-800 bg-zinc-900 text-zinc-400'
-                }`}
-              >
-                {FORMAS_PAGAMENTO[f]}
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        {botaoProdutos}
+        <EscolhaForma valor={forma} aoMudar={setForma} aoEscolherCaderneta={() => setForma('caderneta')} />
+        {forma === 'caderneta' && (
+          <p className="text-xs text-zinc-500">Vai para o saldo do cliente e só entra no caixa quando ele pagar.</p>
+        )}
         <div className="flex gap-2">
           <button
             type="button"
@@ -173,7 +172,7 @@ export function AcoesAgendamento({
             className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-amber-500 px-3 py-3 font-semibold text-zinc-950 transition active:scale-95 disabled:opacity-60"
           >
             {pendente ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <CheckCircle2 className="size-4" aria-hidden />}
-            Confirmar {valorDigitado !== null ? formatarMoeda(valorDigitado) : ''}
+            {forma === 'caderneta' ? 'Lançar' : 'Confirmar'} {valorDigitado !== null ? formatarMoeda(valorDigitado) : ''}
           </button>
           <button
             type="button"
@@ -213,6 +212,7 @@ export function AcoesAgendamento({
           {emAndamento === 'concluido' ? 'Concluindo...' : 'Concluir atendimento'}
         </button>
       )}
+      {botaoProdutos}
       <div className="grid grid-cols-2 gap-2">
         {podeFinalizar ? (
           <button

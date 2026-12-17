@@ -10,10 +10,6 @@ import type { FormState } from '@/lib/validation/auth'
 export function ConviteCadastroForm({ token }: { token: string }) {
   const [state, action] = useActionState<FormState, FormData>(conviteCadastroAction, {})
 
-  if (state.ok) {
-    return <Aviso tipo="sucesso">{state.mensagem}</Aviso>
-  }
-
   return (
     <form action={action} className="space-y-5" noValidate>
       <input type="hidden" name="token" value={token} />

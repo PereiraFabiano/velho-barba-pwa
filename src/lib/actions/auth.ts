@@ -3,7 +3,6 @@
 import { redirect } from 'next/navigation'
 import type { AuthError } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
-import { getSiteUrl } from '@/lib/supabase/env'
 import { mensagemRpc } from '@/lib/erros'
 import { caminhoSeguro, carregarPerfil, rotaInicialPorRole } from '@/lib/auth'
 import {
@@ -20,7 +19,8 @@ function mensagemAuth(error: AuthError): string {
     case 'invalid_credentials':
       return 'E-mail ou senha incorretos.'
     case 'email_not_confirmed':
-      return 'Confirme seu e-mail pelo link que enviamos antes de entrar.'
+      // Não deveria ocorrer: "Confirm email" fica desligado no Supabase (Authentication → Providers → Email)
+      return 'Sua conta ainda não foi liberada. Fale com a barbearia.'
     case 'user_already_exists':
     case 'email_exists':
       return 'Este e-mail já está cadastrado. Faça login.'
@@ -105,6 +105,29 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
   redirect(resultado.destino)
 }
 
+/**
+ * Cria a conta e já deixa a sessão aberta: o cadastro não pede confirmação de e-mail.
+ * Devolve a mensagem de erro, ou null quando o usuário está autenticado.
+ */
+async function cadastrarEEntrar(
+  supabase: SupabaseServer,
+  credenciais: { email: string; password: string },
+  dados: Record<string, string>,
+): Promise<string | null> {
+  const { data, error } = await supabase.auth.signUp({ ...credenciais, options: { data: dados } })
+  if (error) return mensagemAuth(error)
+  if (data.session) return null
+
+  // Conta criada sem sessão (projeto com "Confirm email" ligado): tenta entrar com a senha recém-criada
+  const { error: erroLogin } = await supabase.auth.signInWithPassword(credenciais)
+  if (!erroLogin) return null
+  console.error('[auth] cadastro sem sessão — confira se "Confirm email" está desligado no Supabase', {
+    code: erroLogin.code,
+    message: erroLogin.message,
+  })
+  return 'Não foi possível entrar automaticamente. Se este e-mail já tem conta, use "Entrar"; senão, fale com a barbearia.'
+}
+
 export async function cadastroAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const parsed = cadastroSchema.safeParse(Object.fromEntries(formData))
   if (!parsed.success) {
@@ -113,24 +136,9 @@ export async function cadastroAction(_prev: FormState, formData: FormData): Prom
 
   const { nome_completo, telefone, email, senha } = parsed.data
   const supabase = await createClient()
-  const { data, error } = await supabase.auth.signUp({
-    email,
-    password: senha,
-    options: {
-      data: { nome_completo, telefone },
-      emailRedirectTo: `${getSiteUrl()}/auth/callback`,
-    },
-  })
-  if (error) {
-    return { mensagem: mensagemAuth(error), valores: valoresSemSenha(formData) }
-  }
-
-  if (data.session) redirect('/app')
-
-  return {
-    ok: true,
-    mensagem: `Enviamos um link de confirmação para ${email}. Abra-o para ativar sua conta.`,
-  }
+  const erro = await cadastrarEEntrar(supabase, { email, password: senha }, { nome_completo, telefone })
+  if (erro) return { mensagem: erro, valores: valoresSemSenha(formData) }
+  redirect('/app')
 }
 
 export async function conviteCadastroAction(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -148,24 +156,9 @@ export async function conviteCadastroAction(_prev: FormState, formData: FormData
   }
 
   // O trigger handle_new_user usa o invite_token para vincular o perfil pré-cadastrado.
-  const { data, error } = await supabase.auth.signUp({
-    email,
-    password: senha,
-    options: {
-      data: { invite_token: token },
-      emailRedirectTo: `${getSiteUrl()}/auth/callback`,
-    },
-  })
-  if (error) {
-    return { mensagem: mensagemAuth(error), valores: valoresSemSenha(formData) }
-  }
-
-  if (data.session) redirect('/app')
-
-  return {
-    ok: true,
-    mensagem: `Quase lá! Enviamos um link de confirmação para ${email}. Seus pacotes já estarão na conta.`,
-  }
+  const erro = await cadastrarEEntrar(supabase, { email, password: senha }, { invite_token: token })
+  if (erro) return { mensagem: erro, valores: valoresSemSenha(formData) }
+  redirect('/app')
 }
 
 /** Usuário já logado vincula a conta atual ao perfil do convite. */

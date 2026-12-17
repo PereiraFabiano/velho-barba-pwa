@@ -314,7 +314,24 @@ Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) o
   **Supabase simulado** com 400 ms por consulta: abas, filtros, financeiro, assistente (equipe e cliente), concluir/falta, voltar, falha de rede
 - ⏳ Testar no iPhone com os dados reais: troca de abas, gesto de voltar no assistente e `< Início` em todas as telas
 
+## Produtos, caderneta mensal, financeiro e cadastro direto (✅ concluído em 17/12/2026)
+- ✅ Banco (`patches/2026-12-17_produtos-caderneta.sql`, espelhado no `schema.sql`): `products`, `product_sales`,
+  `product_sale_items`, `tab_entries`, `tab_payments` e `appointments.na_caderneta`, com RLS, GRANTs e RPCs idempotentes por `request_id`
+- ✅ **Produtos e bebidas** (`/admin/produtos`): criar, editar, ativar/desativar e excluir (com histórico, só desativa).
+  Venda em 2 toques (item → forma de pagamento) no Painel, na ficha e ao concluir atendimento; valor e desconto editáveis
+- ✅ **Caderneta** na ficha do cliente: saldo, extrato, `+ Produto / Bebida`, `+ Serviço`, exclusão (só admin), recebimento total,
+  parcial ou com desconto (data de hoje ou anterior) e extrato no WhatsApp. O cliente vê o saldo e os itens em `/app/caderneta`
+- ✅ **Concluir avulso** com "Lançar na caderneta (pagar depois)", na Agenda e no Painel (botão **Concluir** e lista "Aguardando conclusão")
+- ✅ **Financeiro**: mini-calendário com ponto nos dias com entrada, divisão Avulsos / Produtos e bebidas / Pacotes / Cadernetas
+  recebidas, e aba **A receber** com o total e os clientes em aberto
+- ✅ **Cadastro e convite** entram direto em `/app`; textos de confirmação de e-mail removidos
+- ✅ Validação: `typecheck`, `lint`, `next build`; 176 verificações em PGlite (banco novo e atualizado pelo patch) e roteiro no
+  Chrome (390×844 e 1280×900) contra um Supabase simulado sobre o schema real
+- ⏳ Aplicar o patch no Supabase e conferir no celular com os dados reais
+
 ## Decisões em aberto ❓
+- ❓ Venda de balcão e pagamento de caderneta lançados errado **não têm cancelamento** pela tela. Criar estorno (só admin)?
+- ❓ Contas criadas antes de desligar "Confirm email" e nunca confirmadas podem não conseguir entrar: confirmar no painel do Supabase.
 - ❓ Avulso entra no caixa pela **data do atendimento** (concluir no dia seguinte não muda o dia da entrada). Ok, ou usar a data da conclusão?
 - ❓ Avulso concluído **sem forma de pagamento** (só por chamada direta à RPC; o app exige) aparece como "Não informada" no caixa.
 - ❓ Capacidade da cadeira usa o **expediente atual** (mudar o expediente recalcula períodos passados). Guardar histórico de expediente?
@@ -325,7 +342,6 @@ Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) o
 - ❓ Receita de pacotes conta pela `data_pagamento`, incluindo cadernetas migradas com pagamento no mês. Ok, ou excluir migrações?
 - ❓ "1 serviço restante" conta o crédito já reservado como restante (o último atendimento ainda vai acontecer). Ok?
 - ❓ Barbeiro deixou de ver o valor pago dos pacotes no perfil do cliente (só o admin vê). Ok?
-- ❓ Confirmação de e-mail obrigatória no Supabase Auth? (o app suporta os dois modos)
 - ❓ Estorno de consumo ligado a agendamento: o crédito volta, mas o agendamento continua `concluido` (histórico preservado). Ok?
 - ❓ Baixa rápida registra o barbeiro logado como quem atendeu. Precisa escolher outro barbeiro na hora?
 - ❓ **Abatimento na renovação** vincula **todos** os avulsos futuros que cabem no pacote, inclusive os que a equipe marcou como
@@ -345,3 +361,4 @@ Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) o
 | 16/12/2026 | `patches/2026-12-16_servicos-caixa-cadeiras-calendario.sql`: colunas `appointments.preco_tabela_centavos/valor_cobrado_centavos/forma_pagamento` (+ CHECK, backfill, fora do GRANT), `appointments_validar`, `agendar_horario` (+`p_valor_centavos`), `finalizar_agendamento` (+valor/forma), `vender_pacote` (ignora serviço inativo), `painel_financeiro` (valor cobrado), RPCs `remover_servico`, `valores_agendamentos_abertos`, `caixa_extrato`, `caixa_resumo`, `desempenho_cadeiras`, `resumo_mes_agenda` |
 | 13/12/2026 | `patches/2026-12-13_ano-todo-renovacao-feriados.sql`: horizonte 365 dias, limite 60 por cliente, avulso quando não há crédito válido, `vender_pacote` + `vincular_agendamentos_ao_pacote` (abatimento automático), transição avulso → pacote nos triggers de `appointments`, tabela `feriados_nacionais_carga` (RLS + GRANT) e carga dos feriados 2026–2028, RPC `desbloquear_dia` |
 | 16/12/2026 | `patches/2026-12-16_calendario-agendamento-cliente.sql`: RPC `resumo_mes_cliente(ano, mês, serviço, barbeiro?)` → `(data, status)` para o calendário do agendamento (execute só para `authenticated`) |
+| 17/12/2026 | `patches/2026-12-17_produtos-caderneta.sql`: tabelas `products`, `product_sales`, `product_sale_items`, `tab_entries`, `tab_payments` (RLS + GRANTs), `appointments.na_caderneta`, RPCs `remover_produto`, `vender_produtos`, `lancar_caderneta`, `receber_caderneta`, `excluir_lancamento_caderneta`, `caderneta_a_receber`, `resumo_mes_caixa`; ajustes em `finalizar_agendamento`, `painel_financeiro`, `caixa_extrato`, `desempenho_cadeiras`, `historico_servicos`, `remover_servico` e `aceitar_convite` |

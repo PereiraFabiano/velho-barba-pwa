@@ -131,7 +131,13 @@ export function CardAgendamento({
         (saldo === null ? (
           <div className="h-[6.5rem] animate-pulse rounded-xl bg-zinc-800/60" role="status" aria-label="Carregando ações" />
         ) : (
-          <AcoesAgendamento id={a.id} podeFinalizar={podeFinalizar} tipo={a.tipo} valorCentavos={a.valor_centavos} />
+          <AcoesAgendamento
+            id={a.id}
+            podeFinalizar={podeFinalizar}
+            tipo={a.tipo}
+            valorCentavos={a.valor_centavos}
+            cliente={{ id: a.client_id, nome: a.cliente?.nome_completo ?? 'Cliente' }}
+          />
         ))}
     </li>
   )

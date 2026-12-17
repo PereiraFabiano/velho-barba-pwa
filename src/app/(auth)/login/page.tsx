@@ -9,7 +9,7 @@ import { LoginForm } from './login-form'
 export const metadata: Metadata = { title: 'Entrar' }
 
 const ERROS: Record<string, string> = {
-  link: 'O link de confirmação é inválido ou expirou. Faça login ou cadastre-se novamente.',
+  link: 'O link é inválido ou expirou. Entre com seu e-mail e senha.',
   perfil: 'Sua conta está inativa. Fale com a barbearia.',
 }
 

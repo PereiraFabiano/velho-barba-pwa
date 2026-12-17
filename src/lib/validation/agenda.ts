@@ -21,8 +21,12 @@ export const agendamentoIdSchema = z.object({ id })
 
 export const finalizarSchema = z.object({ id, status: z.enum(['concluido', 'nao_compareceu']) })
 
-/** Conclusão de avulso: valor efetivamente cobrado (desconto na hora) + forma de pagamento. */
-export const concluirAvulsoSchema = z.object({ id, valor: dinheiro, forma_pagamento: formaPagamento })
+/** Conclusão de avulso: valor cobrado (desconto na hora) + forma de pagamento, ou 'caderneta' (pagar depois). */
+export const concluirAvulsoSchema = z.object({
+  id,
+  valor: dinheiro,
+  forma_pagamento: z.union([formaPagamento, z.literal('caderneta')], 'Escolha a forma de pagamento.'),
+})
 
 // --- Expediente ----------------------------------------------------------------
 const diaExpediente = z

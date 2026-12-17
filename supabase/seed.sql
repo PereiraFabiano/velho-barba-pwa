@@ -78,6 +78,20 @@ values
 on conflict (id) do nothing;
 
 -- -----------------------------------------------------------------------------
+-- Produtos e bebidas
+-- -----------------------------------------------------------------------------
+insert into public.products (id, nome, categoria, preco_centavos)
+values
+  ('80000000-0000-4000-8000-000000000001', 'Pasta para cabelo', 'produto', 4500),
+  ('80000000-0000-4000-8000-000000000002', 'Shampoo',           'produto', 3800),
+  ('80000000-0000-4000-8000-000000000003', 'Condicionador',     'produto', 3800),
+  ('80000000-0000-4000-8000-000000000004', 'Creme',             'produto', 3500),
+  ('80000000-0000-4000-8000-000000000005', 'Cerveja',           'bebida',  1200),
+  ('80000000-0000-4000-8000-000000000006', 'Refrigerante',      'bebida',   700),
+  ('80000000-0000-4000-8000-000000000007', 'Água',              'bebida',   400)
+on conflict do nothing;
+
+-- -----------------------------------------------------------------------------
 -- Modelos de pacote
 -- -----------------------------------------------------------------------------
 insert into public.package_templates (id, nome, descricao, preco_centavos, tem_validade, validade_dias)

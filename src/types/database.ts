@@ -216,6 +216,8 @@ export type Database = {
           preco_tabela_centavos: number | null
           /** Não legível pela API — valor efetivamente cobrado na conclusão do avulso. */
           valor_cobrado_centavos: number | null
+          /** avulso concluído para pagar depois (o valor está em tab_entries) */
+          na_caderneta: boolean
           /** Não legível pela API — forma de pagamento informada na conclusão do avulso. */
           forma_pagamento: Database['public']['Enums']['forma_pagamento'] | null
         }
@@ -400,6 +402,131 @@ export type Database = {
           },
         ]
       }
+      products: {
+        Row: {
+          id: string
+          nome: string
+          categoria: Database['public']['Enums']['categoria_produto']
+          preco_centavos: number
+          ativo: boolean
+          created_at: Timestamp
+          updated_at: Timestamp
+        }
+        Insert: {
+          id?: string
+          nome: string
+          categoria: Database['public']['Enums']['categoria_produto']
+          preco_centavos: number
+          ativo?: boolean
+        }
+        Update: Partial<Database['public']['Tables']['products']['Insert']>
+        Relationships: []
+      }
+      product_sales: {
+        // Só admin lê; escrita só via RPC vender_produtos
+        Row: {
+          id: string
+          client_id: string | null
+          data_hora: Timestamp
+          desconto_centavos: number
+          valor_total_centavos: number
+          forma_pagamento: Database['public']['Enums']['forma_pagamento']
+          registrado_por: string | null
+          request_id: string
+        }
+        Insert: { [_ in never]: never }
+        Update: { [_ in never]: never }
+        Relationships: []
+      }
+      product_sale_items: {
+        Row: {
+          id: string
+          sale_id: string
+          product_id: string
+          descricao: string
+          categoria: Database['public']['Enums']['categoria_produto']
+          quantidade: number
+          preco_tabela_centavos: number
+          valor_unitario_centavos: number
+        }
+        Insert: { [_ in never]: never }
+        Update: { [_ in never]: never }
+        Relationships: [
+          {
+            foreignKeyName: 'product_sale_items_sale_id_fkey'
+            columns: ['sale_id']
+            isOneToOne: false
+            referencedRelation: 'product_sales'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'product_sale_items_product_id_fkey'
+            columns: ['product_id']
+            isOneToOne: false
+            referencedRelation: 'products'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      tab_entries: {
+        // Caderneta. Escrita só via RPC (lancar_caderneta, finalizar_agendamento, receber_caderneta, excluir_lancamento_caderneta)
+        Row: {
+          id: string
+          client_id: string
+          tipo: Database['public']['Enums']['tipo_item_caderneta']
+          service_id: string | null
+          product_id: string | null
+          appointment_id: string | null
+          barber_id: string | null
+          descricao: string
+          quantidade: number
+          valor_unitario_centavos: number
+          valor_total_centavos: number
+          /** quanto já foi coberto por pagamentos (saldo = total - abatido) */
+          valor_abatido_centavos: number
+          status: Database['public']['Enums']['status_caderneta']
+          data_hora: Timestamp
+          registrado_por: string | null
+          request_id: string | null
+          created_at: Timestamp
+        }
+        Insert: { [_ in never]: never }
+        Update: { [_ in never]: never }
+        Relationships: [
+          {
+            foreignKeyName: 'tab_entries_client_id_fkey'
+            columns: ['client_id']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      tab_payments: {
+        // O próprio cliente e o admin leem; escrita só via RPC receber_caderneta
+        Row: {
+          id: string
+          client_id: string
+          valor_pago_centavos: number
+          desconto_centavos: number
+          forma_pagamento: Database['public']['Enums']['forma_pagamento']
+          data_pagamento: DateString
+          recebido_por: string | null
+          request_id: string
+          created_at: Timestamp
+        }
+        Insert: { [_ in never]: never }
+        Update: { [_ in never]: never }
+        Relationships: [
+          {
+            foreignKeyName: 'tab_payments_client_id_fkey'
+            columns: ['client_id']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+        ]
+      }
     }
     Views: { [_ in never]: never }
     Functions: {
@@ -491,8 +618,62 @@ export type Database = {
           /** só avulso concluído (nulo = valor combinado) */
           p_valor_cobrado_centavos?: number | null
           p_forma_pagamento?: Database['public']['Enums']['forma_pagamento'] | null
+          /** avulso: lança o valor na caderneta do cliente (pagar depois) em vez do caixa */
+          p_na_caderneta?: boolean
         }
         Returns: undefined
+      }
+      remover_produto: { Args: { p_product_id: string }; Returns: 'excluido' | 'desativado' }
+      vender_produtos: {
+        Args: {
+          /** [{ product_id, quantidade, valor_unitario_centavos? }] */
+          p_itens: Json
+          p_forma_pagamento: Database['public']['Enums']['forma_pagamento']
+          p_request_id: string
+          p_client_id?: string | null
+          p_desconto_centavos?: number
+        }
+        Returns: string
+      }
+      lancar_caderneta: {
+        Args: {
+          p_client_id: string
+          /** [{ product_id | service_id, quantidade, valor_unitario_centavos? }] */
+          p_itens: Json
+          p_request_id: string
+          p_barber_id?: string | null
+          p_appointment_id?: string | null
+        }
+        Returns: number
+      }
+      receber_caderneta: {
+        Args: {
+          p_client_id: string
+          p_valor_centavos: number
+          p_forma_pagamento: Database['public']['Enums']['forma_pagamento']
+          p_request_id: string
+          p_desconto_centavos?: number
+          /** nulo = hoje */
+          p_data_pagamento?: DateString | null
+        }
+        Returns: string
+      }
+      excluir_lancamento_caderneta: { Args: { p_entry_id: string }; Returns: undefined }
+      caderneta_a_receber: {
+        Args: never
+        Returns: {
+          client_id: string
+          nome: string
+          telefone: string | null
+          saldo_centavos: number
+          itens: number
+          /** consumo em aberto mais antigo */
+          desde: DateString
+        }[]
+      }
+      resumo_mes_caixa: {
+        Args: { p_ano: number; p_mes: number }
+        Returns: { data: DateString; entradas: number; total_centavos: number }[]
       }
       valores_agendamentos_abertos: {
         Args: { p_ids: string[] }
@@ -503,7 +684,7 @@ export type Database = {
         Args: { p_inicio: DateString; p_fim: DateString }
         Returns: {
           id: string
-          origem: 'avulso' | 'pacote'
+          origem: Database['public']['Enums']['origem_caixa']
           data: DateString
           momento: Timestamp
           cliente: string
@@ -517,7 +698,7 @@ export type Database = {
       caixa_resumo: {
         Args: { p_inicio: DateString; p_fim: DateString }
         Returns: {
-          origem: 'avulso' | 'pacote'
+          origem: Database['public']['Enums']['origem_caixa']
           forma_pagamento: Database['public']['Enums']['forma_pagamento'] | null
           quantidade: number
           total_centavos: number
@@ -561,6 +742,10 @@ export type Database = {
           receita_avulsos_centavos: number
           avulsos_concluidos: number
           pacotes_por_forma: { [forma in Database['public']['Enums']['forma_pagamento']]?: { quantidade: number; total_centavos: number } }
+          receita_produtos_centavos: number
+          vendas_produtos: number
+          receita_cadernetas_centavos: number
+          cadernetas_recebidas: number
         }[]
       }
       valores_pacotes: { Args: { p_client_id: string }; Returns: { id: string; valor_pago_centavos: number }[] }
@@ -573,6 +758,11 @@ export type Database = {
       tipo_movimentacao: 'consumo' | 'estorno' | 'migracao_inicial'
       status_agendamento: 'agendado' | 'concluido' | 'cancelado' | 'nao_compareceu'
       tipo_agendamento: 'pacote' | 'avulso'
+      categoria_produto: 'produto' | 'bebida'
+      tipo_item_caderneta: 'servico' | 'produto' | 'bebida'
+      status_caderneta: 'em_aberto' | 'quitado'
+      /** não é enum no banco: valores de texto devolvidos por caixa_extrato / caixa_resumo */
+      origem_caixa: 'avulso' | 'pacote' | 'produto' | 'caderneta'
     }
     CompositeTypes: { [_ in never]: never }
   }
@@ -591,8 +781,10 @@ export type FormaPagamento = Enums<'forma_pagamento'>
 export type StatusPacote = Enums<'status_pacote'>
 export type StatusAgendamento = Enums<'status_agendamento'>
 export type TipoAgendamento = Enums<'tipo_agendamento'>
+export type CategoriaProduto = Enums<'categoria_produto'>
 export type HorarioLivre = PublicSchema['Functions']['horarios_disponiveis']['Returns'][number]
 export type ItemHistorico = PublicSchema['Functions']['historico_servicos']['Returns'][number]
 export type EntradaCaixa = PublicSchema['Functions']['caixa_extrato']['Returns'][number]
 export type DiaResumoAgenda = PublicSchema['Functions']['resumo_mes_agenda']['Returns'][number]
+export type DiaResumoCaixa = PublicSchema['Functions']['resumo_mes_caixa']['Returns'][number]
 export type DiaCalendarioCliente = PublicSchema['Functions']['resumo_mes_cliente']['Returns'][number]

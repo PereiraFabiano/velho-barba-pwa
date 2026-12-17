@@ -3,7 +3,7 @@ import type { EmailOtpType } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 
 /**
- * Destino dos links de e-mail do Supabase (confirmação de cadastro, recuperação de senha).
+ * Destino dos links de e-mail do Supabase (recuperação de senha; links de confirmação antigos).
  * Suporta o fluxo PKCE (?code=) e o de token_hash (?token_hash=&type=).
  */
 export async function GET(request: NextRequest) {

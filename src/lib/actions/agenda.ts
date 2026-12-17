@@ -92,7 +92,7 @@ export async function finalizarAgendamentoAction(input: {
   return { ok: true }
 }
 
-/** Conclui um AVULSO com o valor efetivamente cobrado (desconto na hora) e a forma de pagamento. */
+/** Conclui um AVULSO: pago na hora (entra no caixa) ou lançado na caderneta do cliente (pagar depois). */
 export async function concluirAvulsoAction(input: {
   id: string
   valor: string
@@ -106,7 +106,9 @@ export async function concluirAvulsoAction(input: {
     p_appointment_id: parsed.data.id,
     p_status: 'concluido',
     p_valor_cobrado_centavos: parsed.data.valor,
-    p_forma_pagamento: parsed.data.forma_pagamento,
+    ...(parsed.data.forma_pagamento === 'caderneta'
+      ? { p_na_caderneta: true }
+      : { p_forma_pagamento: parsed.data.forma_pagamento }),
   })
   if (error) return { ok: false, mensagem: mensagemRpc(error, 'concluir_avulso') }
 

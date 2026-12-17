@@ -1,4 +1,15 @@
-import { dataSP, formatarData, formatarDataAmigavel, formatarHora, hojeSP, primeiroNome, telefoneValido } from '@/lib/format'
+import { saldoDoItem, type ItemCaderneta } from '@/lib/caderneta'
+import {
+  dataSP,
+  formatarData,
+  formatarDataAmigavel,
+  formatarDiaMes,
+  formatarHora,
+  formatarMoeda,
+  hojeSP,
+  primeiroNome,
+  telefoneValido,
+} from '@/lib/format'
 
 const BARBEARIA = 'Velho Barba'
 
@@ -75,6 +86,32 @@ export function mensagemVencimento({
     `Olá, ${primeiroNome(cliente)}! Aqui é da ${BARBEARIA}. Seu pacote "${pacote}" vence em ${formatarData(vencimento)}` +
     `${saldo ? ` e ainda tem ${saldo} para usar` : ''}. Quer agendar um horário antes disso? É só responder aqui!`
   )
+}
+
+/** Extrato da caderneta: um item em aberto por linha e o total a pagar. */
+export function mensagemCaderneta({
+  cliente,
+  itens,
+  total,
+}: {
+  cliente: string
+  itens: ItemCaderneta[]
+  total: number
+}) {
+  const linhas = itens.map((i) => {
+    const quantidade = i.quantidade > 1 ? `${i.quantidade}x ` : ''
+    const restante = i.valor_abatido_centavos > 0 ? ' (restante)' : ''
+    return `• ${formatarDiaMes(dataSP(i.data_hora))} — ${quantidade}${i.descricao}: ${formatarMoeda(saldoDoItem(i))}${restante}`
+  })
+  return [
+    `Olá, ${primeiroNome(cliente)}! Segue o extrato da sua caderneta na ${BARBEARIA}:`,
+    '',
+    ...linhas,
+    '',
+    `*Total a pagar: ${formatarMoeda(total)}*`,
+    '',
+    'Qualquer dúvida, é só responder esta mensagem. Obrigado!',
+  ].join('\n')
 }
 
 export function mensagemContato(cliente: string) {

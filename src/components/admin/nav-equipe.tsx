@@ -13,6 +13,7 @@ import {
   consultaModelos,
   consultaPainelDia,
   consultaPainelPacotes,
+  consultaProdutos,
   consultaServicos,
 } from '@/lib/consultas-equipe'
 import { hojeSP } from '@/lib/format'
@@ -48,6 +49,7 @@ export function NavEquipe({ admin }: { admin: boolean }) {
       precarregar(consultaAgenda('semana', hoje))
       precarregar(consultaClientes)
       precarregar(consultaModelos)
+      precarregar(consultaProdutos)
       if (admin) precarregar(consultaCaixa(hoje, hoje))
     }, ESPERA_PRECARGA_MS)
     return () => window.clearTimeout(espera)

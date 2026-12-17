@@ -1,12 +1,13 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Suspense, type ReactNode } from 'react'
-import { CalendarClock, ChevronRight, History, Package, type LucideIcon } from 'lucide-react'
+import { BookOpen, CalendarClock, ChevronRight, History, Package, type LucideIcon } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { exigirPerfil } from '@/lib/auth'
-import { pacotesDoCliente, proximosAgendamentos } from '@/lib/dados'
+import { cadernetaEmAberto, pacotesDoCliente, proximosAgendamentos } from '@/lib/dados'
+import { totalDaCaderneta } from '@/lib/caderneta'
 import { MAX_AGENDAMENTOS_CLIENTE } from '@/lib/agenda'
-import { dataSP, formatarDataAmigavel, formatarHora } from '@/lib/format'
+import { dataSP, formatarDataAmigavel, formatarHora, formatarMoeda } from '@/lib/format'
 import { Carregando } from '@/components/ui/carregando'
 import { Aviso } from '@/components/ui/form'
 import { disponivel } from '@/components/ui/creditos'
@@ -26,10 +27,13 @@ async function Inicio({ searchParams }: Pick<PageProps<'/app'>, 'searchParams'>)
   const [profile, { aviso }] = await Promise.all([exigirPerfil(), searchParams])
   const supabase = await createClient()
   // RLS garante que só os dados do próprio cliente voltam
-  const [pacotes, proximos] = await Promise.all([
+  const [pacotes, proximos, caderneta] = await Promise.all([
     pacotesDoCliente(supabase, profile.id),
     proximosAgendamentos(supabase, profile.id),
+    // Falha aqui (já registrada no log) não derruba a tela inicial: o atalho avisa que não carregou
+    cadernetaEmAberto(supabase, profile.id).catch(() => null),
   ])
+  const saldoCaderneta = caderneta && totalDaCaderneta(caderneta)
 
   const ativos = pacotes.filter((p) => p.status === 'ativo')
   const creditosLivres = ativos.reduce((s, p) => s + p.creditos.reduce((t, c) => t + disponivel(c), 0), 0)
@@ -59,7 +63,7 @@ async function Inicio({ searchParams }: Pick<PageProps<'/app'>, 'searchParams'>)
         </p>
       )}
 
-      <nav aria-label="Atalhos" className="grid gap-3 sm:grid-cols-3">
+      <nav aria-label="Atalhos" className={`grid gap-3 ${saldoCaderneta === 0 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
         <Atalho
           href="/app/horarios"
           icone={CalendarClock}
@@ -71,6 +75,13 @@ async function Inicio({ searchParams }: Pick<PageProps<'/app'>, 'searchParams'>)
         <Atalho href="/app/pacotes" icone={Package} titulo={ativos.length > 1 ? 'Meus pacotes' : 'Meu pacote'}>
           {resumoPacotes}
         </Atalho>
+        {saldoCaderneta !== 0 && (
+          <Atalho href="/app/caderneta" icone={BookOpen} titulo="Minha caderneta">
+            {saldoCaderneta === null
+              ? 'Não foi possível carregar agora'
+              : `${formatarMoeda(saldoCaderneta)} em aberto · ${caderneta!.length} ${caderneta!.length === 1 ? 'item' : 'itens'}`}
+          </Atalho>
+        )}
         <Atalho href="/app/historico" icone={History} titulo="Histórico">
           Atendimentos e movimentações
         </Atalho>

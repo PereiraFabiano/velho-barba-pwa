@@ -11,17 +11,6 @@ export function CadastroForm() {
   const [state, action] = useActionState<FormState, FormData>(cadastroAction, {})
   const [telefone, setTelefone] = useState('')
 
-  if (state.ok) {
-    return (
-      <div className="space-y-6">
-        <Aviso tipo="sucesso">{state.mensagem}</Aviso>
-        <Link href="/login" className="block text-center text-sm font-medium text-amber-400 hover:text-amber-300">
-          Voltar para o login
-        </Link>
-      </div>
-    )
-  }
-
   return (
     <form action={action} className="space-y-5" noValidate>
       {state.mensagem && <Aviso>{state.mensagem}</Aviso>}

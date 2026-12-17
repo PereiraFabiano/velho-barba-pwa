@@ -23,7 +23,7 @@ Convite de teste: http://localhost:3000/convite/convite-teste-joao-0001
    - Banco que já existia: rode só os `supabase/patches/` ainda não aplicados, **em ordem de data**.
      Aplique os patches **antes** de publicar o código novo (o app da Fase 4 depende das RPCs do patch `painel-rls-revisao`).
    - Se habilitou o `pg_cron` depois do schema, rode de novo `supabase/patches/2026-12-12_painel-rls-revisao.sql` para agendar o job.
-4. **Authentication → Providers → Email**: ative e-mail/senha. Decida se exige confirmação de e-mail (o app funciona nos dois modos).
+4. **Authentication → Providers → Email**: ative e-mail/senha. **Desligue "Confirm email"**: o cadastro entra direto em `/app`, sem passar pela caixa de entrada.
 5. **Authentication → URL Configuration**: `Site URL = https://seu-dominio.com.br` e, em *Redirect URLs*,
    `https://seu-dominio.com.br/auth/callback` (e `https://*.vercel.app/auth/callback` se for testar previews).
 6. **Authentication → SMTP**: configure um SMTP próprio (Resend, Brevo...). O SMTP padrão do Supabase tem limite baixo de envios.
@@ -53,6 +53,9 @@ Convite de teste: http://localhost:3000/convite/convite-teste-joao-0001
 - [ ] Cadastrar um cliente da caderneta, ativar o pacote e abrir o convite pelo WhatsApp.
 - [ ] Pelo convite, criar a conta do cliente; em `/app`, agendar com crédito do pacote e ver a reserva no saldo.
 - [ ] Na agenda da equipe: botão do WhatsApp (lembrete), **Concluir atendimento** e o crédito consumido no perfil do cliente.
+- [ ] **Vender produto / bebida** no painel: entra no Financeiro do dia em "Produtos e bebidas".
+- [ ] Concluir um avulso com **Lançar na caderneta**: aparece em *Financeiro → A receber*, fora do caixa; ao receber, entra no caixa do dia.
+- [ ] Criar uma conta em `/cadastro`: entra direto em `/app`, sem e-mail de confirmação.
 - [ ] Android/Chrome: aparece o banner **Instalar**; iPhone/Safari: as instruções *Compartilhar → Adicionar à Tela de Início*.
 - [ ] Modo avião: aparece a faixa vermelha e os botões de agendar/baixa/venda ficam travados.
 - [ ] Lighthouse (aba *PWA/Best practices*) sem erros de manifest/Service Worker.

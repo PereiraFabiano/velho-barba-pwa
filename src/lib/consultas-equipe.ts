@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/client'
 import { obter, type Consulta } from '@/lib/cache-consultas'
 import {
+  cadernetaEmAberto,
   exigir,
   horariosLivres,
   listarBarbeiros,
@@ -76,6 +77,37 @@ export function filtrarClientes<T extends ClienteEquipe>(clientes: T[], busca: s
 export function consultaPacotesAgendaveis(clienteId: string): Consulta<PacoteAgendavel[]> {
   return lista(`pacotes-cliente|${clienteId}`, async (sb) => pacotesAgendaveis(await pacotesDoCliente(sb, clienteId), hojeSP()))
 }
+
+// --- Produtos e caderneta ------------------------------------------------------------------
+
+/** Catálogo inteiro (a tela de venda mostra só os ativos). */
+export const consultaProdutos = lista('produtos', async (sb) =>
+  exigir(
+    await sb
+      .from('products')
+      .select('id, nome, categoria, preco_centavos, ativo')
+      .order('ativo', { ascending: false })
+      .order('nome'),
+    'produtos',
+  ),
+)
+
+/** Itens em aberto + últimos recebimentos (o RLS só entrega os recebimentos ao admin). */
+export const consultaCaderneta = (clienteId: string) =>
+  lista(`caderneta|${clienteId}`, async (sb) => {
+    const [itens, pagamentos] = await Promise.all([
+      cadernetaEmAberto(sb, clienteId),
+      sb
+        .from('tab_payments')
+        .select('id, valor_pago_centavos, desconto_centavos, forma_pagamento, data_pagamento')
+        .eq('client_id', clienteId)
+        .order('data_pagamento', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(10)
+        .then((r) => exigir(r, 'caderneta_pagamentos')),
+    ])
+    return { itens, pagamentos }
+  })
 
 // --- Agenda ------------------------------------------------------------------------------
 
@@ -195,7 +227,27 @@ export const consultaCadeiras = (de: string, ate: string) =>
     exigir(await sb.rpc('desempenho_cadeiras', { p_inicio: de, p_fim: ate }), 'desempenho_cadeiras'),
   )
 
+/** Dias do mês com entrada no caixa (pontos do mini-calendário). `mes`: AAAA-MM. */
+export const consultaResumoCaixa = (mes: string) =>
+  lista(`resumo-caixa|${mes}`, async (sb) =>
+    exigir(
+      await sb.rpc('resumo_mes_caixa', { p_ano: Number(mes.slice(0, 4)), p_mes: Number(mes.slice(5, 7)) }),
+      'resumo_mes_caixa',
+    ),
+  )
+
+/** Clientes com saldo em aberto na caderneta, do maior para o menor. */
+export const consultaAReceber = lista('a-receber', async (sb) =>
+  exigir(await sb.rpc('caderneta_a_receber'), 'caderneta_a_receber'),
+)
+
 // --- Painel --------------------------------------------------------------------------------
+
+/** Valor combinado de um avulso em aberto (concluir pelo painel). */
+export const consultaValorAberto = (id: string) =>
+  lista(`valor-aberto|${id}`, async (sb) =>
+    exigir(await sb.rpc('valores_agendamentos_abertos', { p_ids: [id] }), 'valor_aberto'),
+  )
 
 /** Agendamentos de hoje e de amanhã (lembretes). */
 export const consultaPainelDia = (hoje: string) =>
@@ -204,7 +256,7 @@ export const consultaPainelDia = (hoje: string) =>
       await sb
         .from('appointments')
         .select(
-          'id, data_hora_inicio, data_hora_fim, status, tipo, barber_id, services(nome), cliente:profiles!appointments_client_id_fkey(nome_completo, telefone)',
+          'id, data_hora_inicio, data_hora_fim, status, tipo, client_id, barber_id, services(nome), cliente:profiles!appointments_client_id_fkey(nome_completo, telefone)',
         )
         .gte('data_hora_inicio', intervaloDoDia(hoje).inicio)
         .lt('data_hora_inicio', intervaloDoDia(somarDias(hoje, 1)).fim)
