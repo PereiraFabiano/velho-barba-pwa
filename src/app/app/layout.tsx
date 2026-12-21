@@ -20,7 +20,7 @@ async function AreaCliente({ children }: { children: ReactNode }) {
     <>
       <CabecalhoCliente nome={profile.nome_completo} />
       <main className="mx-auto max-w-3xl px-5 pt-6 pb-36">{children}</main>
-      <InstalarApp />
+      <InstalarApp variante="flutuante" />
     </>
   )
 }

@@ -5,7 +5,7 @@ import { useActionState, useState } from 'react'
 import { cadastroAction } from '@/lib/actions/auth'
 import { Aviso, BotaoEnviar, Campo } from '@/components/ui/form'
 import { mascararTelefone } from '@/lib/format'
-import type { FormState } from '@/lib/validation/auth'
+import { DICA_SENHA, SENHA_MINIMO, type FormState } from '@/lib/validation/auth'
 
 export function CadastroForm() {
   const [state, action] = useActionState<FormState, FormData>(cadastroAction, {})
@@ -52,7 +52,8 @@ export function CadastroForm() {
         name="senha"
         type="password"
         autoComplete="new-password"
-        dica="Mínimo de 8 caracteres, com letras e números."
+        minLength={SENHA_MINIMO}
+        dica={DICA_SENHA}
         erro={state.erros?.senha}
         required
       />

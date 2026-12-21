@@ -342,7 +342,21 @@ Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) o
   outro formato, RLS por papel, CHECKs) e roteiro no Chrome (390×844 e 1280×900) contra o Supabase simulado
 - ⏳ Aplicar o patch no Supabase e conferir no celular
 
+## Senha simples e instalação do app facilitada (✅ concluído em 21/12/2026)
+- ✅ **Senha**: mínimo de 6 caracteres, sem exigir letra ou número (pode ser só números), no cadastro e no convite; dica
+  "Crie uma senha de pelo menos 6 dígitos (pode ser só números)". O Supabase Auth precisa estar com mínimo 6 e sem exigências
+- ✅ **Instalar o app**: cartão grande na tela inicial do cliente (onde ele cai depois do cadastro/convite) e aviso flutuante nas
+  outras telas. Android/Chrome: botão "Instalar App na Tela Inicial" (pedido nativo em 1 toque); iPhone/iPad: 2 passos
+  (Compartilhar → Adicionar à Tela de Início); navegador do WhatsApp/Instagram: "Abrir no Chrome/Safari" primeiro; Android sem o
+  pedido nativo (ex.: Samsung Internet): passo a passo pelo menu ⋮. Nunca aparece com o app instalado; "Agora não" esconde por 7 dias
+- ✅ O `beforeinstallprompt` passou a ser escutado em todas as telas: antes, quem abria direto o cadastro/convite perdia o evento
+- ✅ Validação: `typecheck`, `lint`, `next build` e roteiro no Chrome simulando Android, navegador do WhatsApp, iPhone,
+  Instagram no iPhone e app instalado (cadastro e convite com senha de 6 números)
+- ⏳ Conferir num Android e num iPhone de verdade (o pedido nativo e os menus dos navegadores só existem no aparelho)
+
 ## Decisões em aberto ❓
+- ❓ Não existem telas de **alterar/redefinir senha**. A regra de 6 dígitos já está pronta para elas (`senhaNova`). Criar?
+- ❓ Quem já instalou o app mas abre o site pelo Chrome no Android vê o passo a passo (o Chrome não avisa que já está instalado).
 - ❓ Despesa não pode ter data futura (conta agendada só é lançada quando paga). Ok?
 - ❓ Bloquear horário cobre o espaço livre tocado (duração do serviço mais curto). Precisa escolher outra duração no modal?
 - ❓ Venda de balcão e pagamento de caderneta lançados errado **não têm cancelamento** pela tela. Criar estorno (só admin)?

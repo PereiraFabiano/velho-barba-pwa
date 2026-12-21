@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useActionState } from 'react'
 import { aceitarConviteAction, conviteCadastroAction } from '@/lib/actions/auth'
 import { Aviso, BotaoEnviar, Campo } from '@/components/ui/form'
-import type { FormState } from '@/lib/validation/auth'
+import { DICA_SENHA, SENHA_MINIMO, type FormState } from '@/lib/validation/auth'
 
 /** Visitante sem conta: cria a conta já vinculada ao perfil da caderneta. */
 export function ConviteCadastroForm({ token }: { token: string }) {
@@ -31,7 +31,8 @@ export function ConviteCadastroForm({ token }: { token: string }) {
         name="senha"
         type="password"
         autoComplete="new-password"
-        dica="Mínimo de 8 caracteres, com letras e números."
+        minLength={SENHA_MINIMO}
+        dica={DICA_SENHA}
         erro={state.erros?.senha}
         required
       />

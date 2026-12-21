@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect } from 'react'
+// Efeito colateral: escuta o beforeinstallprompt em todas as telas (ver lib/instalacao.ts)
+import '@/lib/instalacao'
 
 /** Registra o Service Worker apenas em produção (em dev ele atrapalha o hot reload). */
 export function RegistrarServiceWorker() {

@@ -25,7 +25,7 @@ function mensagemAuth(error: AuthError): string {
     case 'email_exists':
       return 'Este e-mail já está cadastrado. Faça login.'
     case 'weak_password':
-      return 'Senha muito fraca. Use letras, números e pelo menos 8 caracteres.'
+      return 'Senha muito curta. Use pelo menos 6 dígitos.'
     case 'over_email_send_rate_limit':
     case 'over_request_rate_limit':
       return 'Muitas tentativas. Aguarde alguns minutos e tente novamente.'

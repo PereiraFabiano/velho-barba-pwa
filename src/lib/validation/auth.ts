@@ -7,12 +7,17 @@ const email = z
   .toLowerCase()
   .pipe(z.email('Informe um e-mail válido.'))
 
-const senha = z
+/** Senha nova (cadastro, convite e futuras telas de alterar/redefinir): mínimo de 6, sem exigir letra ou número. */
+export const SENHA_MINIMO = 6
+export const DICA_SENHA = 'Crie uma senha de pelo menos 6 dígitos (pode ser só números).'
+
+export const senhaNova = z
   .string()
-  .min(8, 'A senha deve ter pelo menos 8 caracteres.')
+  .min(SENHA_MINIMO, 'A senha precisa ter pelo menos 6 dígitos.')
+  // 72 bytes é o limite do Supabase Auth (bcrypt)
   .max(72, 'A senha deve ter no máximo 72 caracteres.')
-  .regex(/[A-Za-z]/, 'A senha deve conter ao menos uma letra.')
-  .regex(/\d/, 'A senha deve conter ao menos um número.')
+
+const senha = senhaNova
 
 export const telefoneSchema = z
   .string()

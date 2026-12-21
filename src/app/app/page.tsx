@@ -12,6 +12,7 @@ import { Carregando } from '@/components/ui/carregando'
 import { Aviso } from '@/components/ui/form'
 import { disponivel } from '@/components/ui/creditos'
 import { BotaoAgendar } from '@/components/cliente/botao-agendar'
+import { InstalarApp } from '@/components/instalar-app'
 
 export const metadata: Metadata = { title: 'Início' }
 
@@ -62,6 +63,9 @@ async function Inicio({ searchParams }: Pick<PageProps<'/app'>, 'searchParams'>)
           Você já tem {proximos.length} horários marcados (o máximo). Cancele um deles para agendar outro.
         </p>
       )}
+
+      {/* Logo depois do cadastro/convite o cliente cai aqui: o convite para instalar fica à vista */}
+      <InstalarApp variante="cartao" />
 
       <nav aria-label="Atalhos" className={`grid gap-3 ${saldoCaderneta === 0 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
         <Atalho

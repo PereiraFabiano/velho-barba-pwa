@@ -23,7 +23,7 @@ Convite de teste: http://localhost:3000/convite/convite-teste-joao-0001
    - Banco que já existia: rode só os `supabase/patches/` ainda não aplicados, **em ordem de data**.
      Aplique os patches **antes** de publicar o código novo (o app da Fase 4 depende das RPCs do patch `painel-rls-revisao`).
    - Se habilitou o `pg_cron` depois do schema, rode de novo `supabase/patches/2026-12-12_painel-rls-revisao.sql` para agendar o job.
-4. **Authentication → Providers → Email**: ative e-mail/senha. **Desligue "Confirm email"**: o cadastro entra direto em `/app`, sem passar pela caixa de entrada.
+4. **Authentication → Providers → Email**: ative e-mail/senha. **Desligue "Confirm email"**: o cadastro entra direto em `/app`, sem passar pela caixa de entrada. Deixe **Minimum password length = 6** e **Password requirements** sem exigências (o app aceita senha só de números).
 5. **Authentication → URL Configuration**: `Site URL = https://seu-dominio.com.br` e, em *Redirect URLs*,
    `https://seu-dominio.com.br/auth/callback` (e `https://*.vercel.app/auth/callback` se for testar previews).
 6. **Authentication → SMTP**: configure um SMTP próprio (Resend, Brevo...). O SMTP padrão do Supabase tem limite baixo de envios.
