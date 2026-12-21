@@ -11,9 +11,10 @@ import {
   ChevronRight,
   HandCoins,
   Package,
-  Receipt,
   Scissors,
   ShoppingBag,
+  Scale,
+  TrendingDown,
   TrendingUp,
   Wallet,
 } from 'lucide-react'
@@ -24,6 +25,7 @@ import {
   consultaBarbeiros,
   consultaCadeiras,
   consultaCaixa,
+  consultaDespesas,
   consultaResumoCaixa,
 } from '@/lib/consultas-equipe'
 import {
@@ -44,6 +46,7 @@ import { corDoBarbeiro, deslocar, gradeDoMes, inicioDaSemana, somarMeses, type C
 import type { EntradaCaixa, FormaPagamento } from '@/types/database'
 import { Esqueleto, FalhaConsulta } from '@/components/admin/estado-consulta'
 import { usePerfilEquipe } from '@/components/admin/perfil-equipe'
+import { BotaoDespesa, ListaDespesas } from '@/components/admin/despesas'
 import { MiniCalendarioCaixa } from '@/components/agenda/mini-calendario'
 import { LinkLocal, ProvedorNavegacaoLocal, useFiltrosUrl } from '@/components/agenda/navegacao-local'
 import { SeletorData } from '@/components/agenda/seletor-data'
@@ -107,6 +110,7 @@ function FinanceiroAdmin() {
       for (const p of ['dia', 'semana', 'mes'] as const) {
         const i = intervalo(p, data)
         precarregar(aba === 'caixa' ? consultaCaixa(i.de, i.ate) : consultaCadeiras(i.de, i.ate))
+        if (aba === 'caixa') precarregar(consultaDespesas(i.de, i.ate))
       }
     }, 800)
     return () => window.clearTimeout(espera)
@@ -267,15 +271,18 @@ const ROTULO_FORMA = (f: FormaPagamento | null) => (f ? FORMAS_PAGAMENTO[f] : 'N
 function EsqueletoCaixa() {
   return (
     <div role="status" aria-label="Carregando caixa" className="space-y-5">
+      <Esqueleto className="h-12" />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-        {[
-          'Total de entradas',
-          'Avulsos',
-          'Produtos e bebidas',
-          'Pacotes pagos',
-          'Cadernetas recebidas',
-          'Ticket médio',
-        ].map((r) => (
+        {['Entradas', 'Saídas', 'Resultado'].map((r) => (
+          <div key={r} className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 last:col-span-2 lg:last:col-span-1">
+            <p className="text-xs text-zinc-400">{r}</p>
+            <div className="mt-2 h-6 w-24 animate-pulse rounded bg-zinc-800" />
+            <div className="mt-2 h-3 w-16 animate-pulse rounded bg-zinc-800" />
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {['Avulsos', 'Produtos e bebidas', 'Pacotes pagos', 'Cadernetas recebidas'].map((r) => (
           <div key={r} className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4">
             <p className="text-xs text-zinc-400">{r}</p>
             <div className="mt-2 h-6 w-24 animate-pulse rounded bg-zinc-800" />
@@ -291,11 +298,15 @@ function EsqueletoCaixa() {
 
 function Caixa({ de, ate, varioDias, gatilho }: { de: string; ate: string; varioDias: boolean; gatilho: string }) {
   const consulta = useConsulta(consultaCaixa(de, ate), gatilho)
+  // Despesas à parte: se falharem (ex.: banco sem o patch de 21/12), as entradas continuam aparecendo
+  const despesas = useConsulta(consultaDespesas(de, ate), gatilho)
   const falha = consulta.erro && (
     <FalhaConsulta desatualizado={Boolean(consulta.dados)} aoTentar={consulta.tentarDeNovo} />
   )
   if (!consulta.dados) return falha || <EsqueletoCaixa />
   const { resumo, extrato } = consulta.dados
+  const saidas = despesas.dados?.reduce((n, d) => n + d.amount, 0) ?? null
+  const qtdSaidas = despesas.dados?.length ?? 0
 
   const soma = (filtro: (r: (typeof resumo)[number]) => boolean, campo: 'total_centavos' | 'quantidade') =>
     resumo.filter(filtro).reduce((n, r) => n + Number(r[campo]), 0)
@@ -328,14 +339,41 @@ function Caixa({ de, ate, varioDias, gatilho }: { de: string; ate: string; vario
   return (
     <div className="space-y-5">
       {falha}
+      <BotaoDespesa />
+
+      {/* Resultado do período: entradas − saídas */}
       <dl className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <Kpi
           Icone={TrendingUp}
-          rotulo="Total de entradas"
+          rotulo="Entradas"
           valor={formatarMoeda(total)}
-          detalhe={`${entradas} ${entradas === 1 ? 'entrada' : 'entradas'}`}
+          detalhe={`${entradas} ${entradas === 1 ? 'entrada' : 'entradas'}${entradas ? ` · ticket ${formatarMoeda(ticket)}` : ''}`}
+        />
+        <Kpi
+          Icone={TrendingDown}
+          rotulo="Saídas (despesas)"
+          valor={saidas === null ? '—' : `- ${formatarMoeda(saidas)}`}
+          detalhe={
+            saidas === null
+              ? despesas.erro
+                ? 'Não foi possível carregar'
+                : 'Carregando...'
+              : `${qtdSaidas} ${qtdSaidas === 1 ? 'despesa' : 'despesas'}`
+          }
+          classeValor={saidas ? 'text-rose-300' : undefined}
+        />
+        <Kpi
+          Icone={Scale}
+          rotulo="Resultado"
+          valor={saidas === null ? '—' : `${total - saidas < 0 ? '- ' : ''}${formatarMoeda(Math.abs(total - saidas))}`}
+          detalhe={saidas === null ? 'Entradas − saídas' : total - saidas < 0 ? 'Prejuízo no período' : 'Entradas − saídas'}
+          classeValor={saidas !== null && total - saidas < 0 ? 'text-rose-300' : saidas !== null ? 'text-emerald-300' : undefined}
+          className="col-span-2 lg:col-span-1"
           destaque
         />
+      </dl>
+
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi
           Icone={Scissors}
           rotulo="Avulsos"
@@ -360,7 +398,6 @@ function Caixa({ de, ate, varioDias, gatilho }: { de: string; ate: string; vario
           valor={formatarMoeda(cadernetas)}
           detalhe={`${qtdCadernetas} ${qtdCadernetas === 1 ? 'pagamento' : 'pagamentos'}`}
         />
-        <Kpi Icone={Receipt} rotulo="Ticket médio" valor={formatarMoeda(ticket)} detalhe="por entrada" />
       </dl>
 
       <section className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4">
@@ -409,6 +446,25 @@ function Caixa({ de, ate, varioDias, gatilho }: { de: string; ate: string; vario
           em que o cliente pagou). O que foi lançado na caderneta não entra no dia do consumo, e atendimento que usa
           crédito de pacote não é entrada — o dinheiro entrou na venda do pacote.
         </p>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="flex items-baseline justify-between text-sm font-medium text-zinc-300">
+          Saídas (despesas)
+          {saidas !== null && saidas > 0 && <span className="text-rose-300 tabular-nums">- {formatarMoeda(saidas)}</span>}
+        </h2>
+        {despesas.erro && (
+          <FalhaConsulta desatualizado={Boolean(despesas.dados)} aoTentar={despesas.tentarDeNovo} />
+        )}
+        {!despesas.dados ? (
+          !despesas.erro && <Esqueleto className="h-20" />
+        ) : despesas.dados.length ? (
+          <ListaDespesas despesas={despesas.dados} varioDias={varioDias} />
+        ) : (
+          <p className="rounded-2xl border border-dashed border-zinc-800 p-6 text-center text-sm text-zinc-500">
+            Nenhuma despesa no período.
+          </p>
+        )}
       </section>
     </div>
   )
@@ -486,22 +542,26 @@ function Kpi({
   valor,
   detalhe,
   destaque,
+  classeValor = '',
+  className = '',
 }: {
   Icone: typeof Wallet
   rotulo: string
   valor: string
   detalhe: string
   destaque?: boolean
+  classeValor?: string
+  className?: string
 }) {
   return (
     <div
-      className={`rounded-2xl border p-4 ${destaque ? 'border-amber-500/40 bg-amber-500/5' : 'border-zinc-800 bg-zinc-900/60'}`}
+      className={`rounded-2xl border p-4 ${destaque ? 'border-amber-500/40 bg-amber-500/5' : 'border-zinc-800 bg-zinc-900/60'} ${className}`}
     >
       <dt className="flex items-center gap-1.5 text-xs text-zinc-400">
         <Icone className="size-3.5 text-amber-400" aria-hidden />
         {rotulo}
       </dt>
-      <dd className="mt-1 text-xl font-semibold tabular-nums">{valor}</dd>
+      <dd className={`mt-1 text-xl font-semibold tabular-nums ${classeValor}`}>{valor}</dd>
       <dd className="text-xs text-zinc-500">{detalhe}</dd>
     </div>
   )

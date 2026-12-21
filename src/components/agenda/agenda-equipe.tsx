@@ -24,12 +24,14 @@ import { SeletorData } from '@/components/agenda/seletor-data'
 import { MiniCalendario } from '@/components/agenda/mini-calendario'
 import { LinkLocal, ProvedorNavegacaoLocal, useFiltrosUrl } from '@/components/agenda/navegacao-local'
 import { CardAgendamento, type SaldoServico } from '@/components/agenda/card-agendamento'
+import { AcoesGrade } from '@/components/agenda/acoes-grade'
 import {
   FaixasBloqueio,
   GradeHorarios,
   VisaoMes,
   type BarbeiroPlanner,
   type ContextoPlanner,
+  type ToqueGrade,
 } from '@/components/agenda/planner'
 
 const ROTULO_VISAO: Record<Visao, string> = { dia: 'Dia', semana: 'Semana', mes: 'Mês' }
@@ -60,6 +62,9 @@ export function AgendaEquipe() {
     },
     [navegarUrl, visaoPedida],
   )
+  // Toque na grade (horário livre, cabeçalho do dia, bloqueio): abre o modal de ações rápidas
+  const [toque, setToque] = useState<{ toque: ToqueGrade; visao: Visao } | null>(null)
+
   useEffect(() => {
     if (foco) document.getElementById(`ag-${foco.id}`)?.scrollIntoView({ block: 'start' })
   }, [foco])
@@ -145,6 +150,7 @@ export function AgendaEquipe() {
       linkDia: (d) => url({ data: d, visao: 'dia' }),
       linkAgendamento: (a) =>
         visao === 'dia' ? `#ag-${a.id}` : `${url({ data: dataSP(a.inicio), visao: 'dia' })}#ag-${a.id}`,
+      aoTocar: (t) => setToque({ toque: t, visao }),
     }
   }
 
@@ -401,6 +407,25 @@ export function AgendaEquipe() {
           </div>
         </div>
       </div>
+
+      {toque && pronta && (
+        <AcoesGrade
+          toque={toque.toque}
+          ctx={contexto(toque.visao, periodoDaVisao(toque.visao, data).dias)}
+          barbeiros={comCor.filter((b) => b.atende)}
+          agendamentos={(agenda.dados?.agendamentos ?? [])
+            .filter((a) => a.status === 'agendado')
+            .map((a) => ({
+              id: a.id,
+              inicio: a.data_hora_inicio,
+              barber_id: a.barber_id,
+              cliente: a.cliente?.nome_completo ?? 'Cliente',
+              servico: a.services?.nome ?? 'Serviço',
+            }))}
+          naVisaoDia={toque.visao === 'dia'}
+          aoFechar={() => setToque(null)}
+        />
+      )}
     </ProvedorNavegacaoLocal>
   )
 }
@@ -414,7 +439,7 @@ function Legenda() {
       </li>
       <li className="flex items-center gap-1">
         <span className="inline-block h-3 w-5 rounded-sm border border-dashed border-zinc-600" aria-hidden />
-        Livre (clique para agendar)
+        Livre (toque para agendar ou bloquear)
       </li>
       <li className="flex items-center gap-1">
         <span

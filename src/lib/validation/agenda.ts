@@ -87,6 +87,26 @@ export const bloqueioSchema = z
     }
   })
 
+/**
+ * Bloqueio rápido pela grade da agenda: o dia inteiro (sem horas) ou um horário do dia.
+ * barber_id nulo = barbearia inteira (só admin). Motivo opcional (a action põe um padrão).
+ */
+export const bloqueioRapidoSchema = z
+  .object({
+    barber_id: id.nullable(),
+    data: dataISO,
+    hora_inicio: hora.optional(),
+    hora_fim: hora.optional(),
+    motivo: z.string().trim().max(120, 'Motivo muito longo.').optional(),
+  })
+  .superRefine((d, ctx) => {
+    if (!d.hora_inicio !== !d.hora_fim) {
+      ctx.addIssue({ code: 'custom', path: ['hora_fim'], message: 'Informe o início e o fim do horário.' })
+    } else if (d.hora_inicio && d.hora_fim && d.hora_fim <= d.hora_inicio) {
+      ctx.addIssue({ code: 'custom', path: ['hora_fim'], message: 'O horário final deve ser depois do inicial.' })
+    }
+  })
+
 /** Liberar um bloqueio num dia (planner). barber_id = abrir só a agenda desse barbeiro. */
 export const desbloquearDiaSchema = z.object({
   id,

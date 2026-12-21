@@ -6,12 +6,13 @@ import { createClient } from '@/lib/supabase/server'
 import { exigirPerfil, isStaff } from '@/lib/auth'
 import { instanteSP } from '@/lib/agenda'
 import { mensagemRpc } from '@/lib/erros'
-import { dataSP, somarDias } from '@/lib/format'
+import { dataSP, hojeSP, somarDias } from '@/lib/format'
 import { errosDoZod, type FormState } from '@/lib/validation/auth'
 import {
   agendamentoIdSchema,
   agendarSchema,
   concluirAvulsoSchema,
+  bloqueioRapidoSchema,
   bloqueioSchema,
   desbloquearDiaSchema,
   expedienteSchema,
@@ -172,25 +173,52 @@ export async function criarBloqueioAction(_prev: FormState, formData: FormData):
     ? [instanteSP(d.data_inicio), instanteSP(somarDias(d.data_fim ?? d.data_inicio, 1))]
     : [instanteSP(d.data_inicio, d.hora_inicio), instanteSP(d.data_inicio, d.hora_fim)]
 
-  if (!d.barber_id && perfil.role !== 'admin') {
-    return { mensagem: 'Só o administrador pode bloquear a agenda da barbearia inteira.' }
-  }
-
-  const supabase = await createClient()
-  const { error } = await supabase.from('schedule_blocks').insert({
-    barber_id: d.barber_id ?? null,
-    inicio,
-    fim,
-    motivo: d.motivo,
-    criado_por: perfil.id,
-  })
-  if (error) {
-    if (error.code === '42501') return { mensagem: 'Você só pode bloquear a sua própria agenda.' }
-    return { mensagem: mensagemRpc(error, 'criar_bloqueio') }
-  }
+  const erro = await inserirBloqueio(perfil, { barber_id: d.barber_id ?? null, inicio, fim, motivo: d.motivo })
+  if (erro) return { mensagem: erro }
 
   refresh()
   return { ok: true, mensagem: 'Bloqueio criado. Agendamentos já marcados nesse período continuam valendo.' }
+}
+
+/** Grava em schedule_blocks (a mesma tabela de "Expediente e folgas"). Devolve a mensagem de erro ou null. */
+async function inserirBloqueio(
+  perfil: { id: string; role: string },
+  b: { barber_id: string | null; inicio: string; fim: string; motivo: string },
+): Promise<string | null> {
+  if (!b.barber_id && perfil.role !== 'admin') return 'Só o administrador pode bloquear a agenda da barbearia inteira.'
+  const supabase = await createClient()
+  const { error } = await supabase.from('schedule_blocks').insert({ ...b, criado_por: perfil.id })
+  if (!error) return null
+  if (error.code === '42501') return 'Você só pode bloquear a sua própria agenda.'
+  return mensagemRpc(error, 'criar_bloqueio')
+}
+
+/** Bloqueio direto da grade da agenda: dia inteiro ou um horário. Permissões: RLS (admin tudo, barbeiro a própria). */
+export async function bloquearRapidoAction(input: {
+  barber_id: string | null
+  data: string
+  hora_inicio?: string
+  hora_fim?: string
+  motivo?: string
+}): Promise<ResultadoAcao> {
+  const parsed = bloqueioRapidoSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, mensagem: parsed.error.issues[0]?.message ?? 'Dados inválidos.' }
+  const d = parsed.data
+  if (d.data < hojeSP()) return { ok: false, mensagem: 'Não dá para bloquear um dia que já passou.' }
+
+  const perfil = await exigirPerfil()
+  const diaInteiro = !d.hora_inicio
+  const padrao = !diaInteiro ? 'Horário bloqueado' : d.barber_id ? 'Folga' : 'Barbearia fechada'
+  const erro = await inserirBloqueio(perfil, {
+    barber_id: d.barber_id,
+    inicio: diaInteiro ? instanteSP(d.data) : instanteSP(d.data, d.hora_inicio),
+    fim: diaInteiro ? instanteSP(somarDias(d.data, 1)) : instanteSP(d.data, d.hora_fim),
+    motivo: d.motivo && d.motivo.length >= 2 ? d.motivo : padrao,
+  })
+  if (erro) return { ok: false, mensagem: erro }
+
+  refresh()
+  return { ok: true }
 }
 
 export async function removerBloqueioAction(input: { id: string }): Promise<ResultadoAcao> {

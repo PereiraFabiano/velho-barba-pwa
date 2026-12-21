@@ -1,6 +1,5 @@
-import Link from 'next/link'
 import type { CSSProperties, ReactNode } from 'react'
-import { CalendarOff } from 'lucide-react'
+import { CalendarOff, Lock } from 'lucide-react'
 import { dataSP, formatarDiaMes, formatarDiaSemana, formatarHora, primeiroNome } from '@/lib/format'
 import {
   diaDaSemana,
@@ -44,6 +43,13 @@ export type ExpedientePlanner = {
 
 export type LivrePlanner = { inicio: string; fim: string; barber_id: string }
 
+/** O que foi tocado na grade: abre o modal de ações rápidas (agendar, bloquear, liberar). */
+export type ToqueGrade =
+  | { tipo: 'livre'; livre: LivrePlanner }
+  /** cabeçalho do dia; barberId = coluna tocada (visão Dia) */
+  | { tipo: 'dia'; dia: string; barberId: string | null }
+  | { tipo: 'bloqueio'; bloqueio: BloqueioPlanner; dia: string; barberId: string }
+
 export type ContextoPlanner = {
   /** barbeiros exibidos (filtro aplicado), com a cor fixa de cada um */
   barbeiros: BarbeiroPlanner[]
@@ -57,6 +63,7 @@ export type ContextoPlanner = {
   linkAgendamento: (a: AgendamentoPlanner) => string
   linkLivre: (l: LivrePlanner) => string
   linkDia: (dia: string) => string
+  aoTocar: (toque: ToqueGrade) => void
 }
 
 // --- Consultas no contexto ---------------------------------------------------------------
@@ -194,6 +201,31 @@ export function FaixasBloqueio({ ctx, dia, compacto = false }: { ctx: ContextoPl
   )
 }
 
+/** Motivos dos dias bloqueados no cabeçalho da semana (o toque no cabeçalho abre as ações). */
+function ChipsBloqueio({ ctx, dia }: { ctx: ContextoPlanner; dia: string }) {
+  const bloqueios = bloqueiosDoDiaInteiro(ctx, dia)
+  if (!bloqueios.length) return null
+  const nome = (id: string) => primeiroNome(ctx.barbeiros.find((b) => b.id === id)?.nome ?? 'Barbeiro')
+  return (
+    <span className="block space-y-1">
+      {bloqueios.map((b) => (
+        <span
+          key={b.id}
+          className={`flex items-start gap-1 rounded-md px-1.5 py-1 text-left text-[11px] leading-tight ${
+            ehFeriado(b.motivo) ? 'bg-rose-500/15 text-rose-200' : 'bg-zinc-800 text-zinc-300'
+          }`}
+        >
+          <Lock className="mt-px size-3 shrink-0" aria-hidden />
+          <span className="line-clamp-2 font-medium">
+            {b.motivo}
+            {b.barber_id && <span className="font-normal text-zinc-400"> · {nome(b.barber_id)}</span>}
+          </span>
+        </span>
+      ))}
+    </span>
+  )
+}
+
 // --- Grade de horários (dia e semana) ---------------------------------------------------
 
 type Coluna = { dia: string; barbeiro: BarbeiroPlanner | null }
@@ -263,14 +295,16 @@ export function GradeHorarios({ ctx, dias, semana = false }: { ctx: ContextoPlan
             {grupos.map(({ dia, n }) => {
               const ehHoje = dia === ctx.hoje
               return (
-                <div
+                <button
                   key={dia}
+                  type="button"
+                  onClick={() => ctx.aoTocar({ tipo: 'dia', dia, barberId: null })}
+                  aria-label={`${formatarDiaSemana(dia, 'longo')}, ${formatarDiaMes(dia)}: ver, bloquear ou liberar o dia`}
                   style={{ gridColumn: `span ${n}` }}
-                  className="space-y-1 border-b border-l border-zinc-800 p-1.5 text-center"
+                  className="space-y-1 border-b border-l border-zinc-800 p-1.5 text-center transition hover:bg-zinc-900"
                 >
-                  <LinkLocal
-                    href={ctx.linkDia(dia)}
-                    className={`mx-auto flex w-fit flex-col items-center rounded-lg px-2 py-0.5 transition hover:bg-zinc-800 ${
+                  <span
+                    className={`mx-auto flex w-fit flex-col items-center rounded-lg px-2 py-0.5 ${
                       ehHoje ? 'text-amber-300' : 'text-zinc-300'
                     }`}
                   >
@@ -282,9 +316,9 @@ export function GradeHorarios({ ctx, dias, semana = false }: { ctx: ContextoPlan
                     >
                       {formatarDiaMes(dia)}
                     </span>
-                  </LinkLocal>
-                  <FaixasBloqueio ctx={ctx} dia={dia} compacto />
-                </div>
+                  </span>
+                  <ChipsBloqueio ctx={ctx} dia={dia} />
+                </button>
               )
             })}
             {subcabecalho && (
@@ -310,9 +344,12 @@ export function GradeHorarios({ ctx, dias, semana = false }: { ctx: ContextoPlan
           <>
             <div className="border-b border-zinc-800" />
             {colunas.map((c) => (
-              <div
+              <button
                 key={`${c.dia}-${c.barbeiro?.id ?? 'fechado'}-cab`}
-                className="flex items-center justify-center gap-2 border-b border-l border-zinc-800 px-2 py-2.5 text-sm font-medium"
+                type="button"
+                onClick={() => ctx.aoTocar({ tipo: 'dia', dia: c.dia, barberId: c.barbeiro?.id ?? null })}
+                aria-label={`${c.barbeiro?.nome ?? 'Agenda'}: bloquear ou liberar o dia`}
+                className="flex items-center justify-center gap-2 border-b border-l border-zinc-800 px-2 py-2.5 text-sm font-medium transition hover:bg-zinc-900"
               >
                 {c.barbeiro && (
                   <>
@@ -320,7 +357,8 @@ export function GradeHorarios({ ctx, dias, semana = false }: { ctx: ContextoPlan
                     <span className="truncate">{c.barbeiro.nome}</span>
                   </>
                 )}
-              </div>
+                <Lock className="size-3.5 shrink-0 text-zinc-600" aria-hidden />
+              </button>
             ))}
           </>
         )}
@@ -438,29 +476,36 @@ function ColunaBarbeiro({
         const alt = px(z) - topo
         if (alt <= 0) return null
         return (
-          <div
+          <button
             key={b.id}
-            title={b.motivo}
-            className="absolute inset-x-0 z-10 overflow-hidden border-y border-rose-500/20 bg-[repeating-linear-gradient(135deg,rgb(244_63_94/0.12)_0_6px,transparent_6px_12px)] px-1.5 py-1 text-[11px] text-rose-200/90"
+            type="button"
+            onClick={() => ctx.aoTocar({ tipo: 'bloqueio', bloqueio: b, dia, barberId: barbeiro.id })}
+            title={`${b.motivo} — toque para liberar`}
+            aria-label={`Bloqueado: ${b.motivo}. Liberar`}
+            className="absolute inset-x-0 z-10 overflow-hidden border-y border-rose-500/20 bg-[repeating-linear-gradient(135deg,rgb(244_63_94/0.12)_0_6px,transparent_6px_12px)] px-1.5 py-1 text-left align-top text-[11px] text-rose-200/90 transition hover:bg-rose-500/10"
             style={{ top: topo, height: alt }}
           >
-            <span className="line-clamp-2">{b.motivo}</span>
-          </div>
+            <span className="line-clamp-2 flex items-start gap-1">
+              <Lock className="mt-px size-3 shrink-0" aria-hidden />
+              {b.motivo}
+            </span>
+          </button>
         )
       })}
 
-      {/* Espaços livres: clique para agendar */}
+      {/* Espaços livres: toque para agendar ou bloquear */}
       {livres.map((l) => {
         const a = minutosNoDia(l.inicio, dia)
         const z = minutosNoDia(l.fim, dia)
         const hora = formatarHora(l.inicio)
         return (
-          <Link
+          <button
             key={l.inicio}
-            href={ctx.linkLivre(l)}
-            aria-label={`Agendar com ${nome} em ${formatarDiaMes(dia)} às ${hora}`}
-            title={`Livre — agendar com ${nome} às ${hora}`}
-            className={`absolute inset-x-1 z-10 flex items-start gap-1 rounded-md border border-dashed border-zinc-700/80 px-1.5 py-1 text-[11px] text-zinc-500 transition ${barbeiro.cor.livre}`}
+            type="button"
+            onClick={() => ctx.aoTocar({ tipo: 'livre', livre: l })}
+            aria-label={`Livre com ${nome} em ${formatarDiaMes(dia)} às ${hora}: agendar ou bloquear`}
+            title={`Livre — agendar ou bloquear com ${nome} às ${hora}`}
+            className={`absolute inset-x-1 z-10 flex items-start gap-1 rounded-md text-left border border-dashed border-zinc-700/80 px-1.5 py-1 text-[11px] text-zinc-500 transition ${barbeiro.cor.livre}`}
             style={{ top: px(a) + 1, height: (z - a) * escala - 2 }}
           >
             <span className="font-medium tabular-nums">{hora}</span>
@@ -468,7 +513,7 @@ function ColunaBarbeiro({
             <span className="ml-auto" aria-hidden>
               +
             </span>
-          </Link>
+          </button>
         )
       })}
 

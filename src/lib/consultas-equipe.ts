@@ -237,6 +237,21 @@ export const consultaResumoCaixa = (mes: string) =>
   )
 
 /** Clientes com saldo em aberto na caderneta, do maior para o menor. */
+/** Saídas do caixa no período (só o admin lê: RLS). */
+export const consultaDespesas = (de: string, ate: string) =>
+  lista(`despesas|${de}|${ate}`, async (sb) =>
+    exigir(
+      await sb
+        .from('expenses')
+        .select('id, description, category, amount, expense_date, payment_method, barber_id, notes, created_at')
+        .gte('expense_date', de)
+        .lte('expense_date', ate)
+        .order('expense_date', { ascending: false })
+        .order('created_at', { ascending: false }),
+      'despesas',
+    ),
+  )
+
 export const consultaAReceber = lista('a-receber', async (sb) =>
   exigir(await sb.rpc('caderneta_a_receber'), 'caderneta_a_receber'),
 )

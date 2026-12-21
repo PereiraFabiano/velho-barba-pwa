@@ -329,7 +329,22 @@ Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) o
   Chrome (390×844 e 1280×900) contra um Supabase simulado sobre o schema real
 - ⏳ Aplicar o patch no Supabase e conferir no celular com os dados reais
 
+## Bloqueios pela agenda e despesas no financeiro (✅ concluído em 21/12/2026)
+- ✅ **Agenda (Dia e Semana)**: tocar num horário livre abre "Novo Agendamento" (data, hora e barbeiro já preenchidos) ou
+  "Bloquear Horário"; tocar no cabeçalho do dia (Semana) ou da coluna do barbeiro (Dia) abre "Bloquear Dia Inteiro" (um barbeiro
+  ou todos, com aviso e lista dos agendamentos ativos) e "Liberar Dia"; tocar num bloqueio abre "Desbloquear Horário"/"Liberar Dia"
+  (num bloqueio geral, o admin pode liberar só para um barbeiro). Mesma tabela e regras de "Expediente e folgas"; barbeiro só mexe
+  na própria agenda; dia que já passou não é bloqueado
+- ✅ **Despesas** (`patches/2026-12-21_despesas.sql`): "+ Lançar Despesa" (valor, categoria em botões, descrição opcional,
+  data, Pix/Dinheiro/Cartão; barbeiro em "Pagamento Barbeiros"), cards **Entradas / Saídas / Resultado** em Dia, Semana e Mês e
+  lista de saídas do período com editar e excluir (com confirmação). Se o banco ainda não tiver a tabela, só o bloco de saídas avisa
+- ✅ Validação: `typecheck`, `lint`, `next build`; 22 verificações em PGlite (banco novo = antigo + patch, trava de tabela com
+  outro formato, RLS por papel, CHECKs) e roteiro no Chrome (390×844 e 1280×900) contra o Supabase simulado
+- ⏳ Aplicar o patch no Supabase e conferir no celular
+
 ## Decisões em aberto ❓
+- ❓ Despesa não pode ter data futura (conta agendada só é lançada quando paga). Ok?
+- ❓ Bloquear horário cobre o espaço livre tocado (duração do serviço mais curto). Precisa escolher outra duração no modal?
 - ❓ Venda de balcão e pagamento de caderneta lançados errado **não têm cancelamento** pela tela. Criar estorno (só admin)?
 - ❓ Contas criadas antes de desligar "Confirm email" e nunca confirmadas podem não conseguir entrar: confirmar no painel do Supabase.
 - ❓ Avulso entra no caixa pela **data do atendimento** (concluir no dia seguinte não muda o dia da entrada). Ok, ou usar a data da conclusão?
@@ -362,3 +377,4 @@ Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) o
 | 13/12/2026 | `patches/2026-12-13_ano-todo-renovacao-feriados.sql`: horizonte 365 dias, limite 60 por cliente, avulso quando não há crédito válido, `vender_pacote` + `vincular_agendamentos_ao_pacote` (abatimento automático), transição avulso → pacote nos triggers de `appointments`, tabela `feriados_nacionais_carga` (RLS + GRANT) e carga dos feriados 2026–2028, RPC `desbloquear_dia` |
 | 16/12/2026 | `patches/2026-12-16_calendario-agendamento-cliente.sql`: RPC `resumo_mes_cliente(ano, mês, serviço, barbeiro?)` → `(data, status)` para o calendário do agendamento (execute só para `authenticated`) |
 | 17/12/2026 | `patches/2026-12-17_produtos-caderneta.sql`: tabelas `products`, `product_sales`, `product_sale_items`, `tab_entries`, `tab_payments` (RLS + GRANTs), `appointments.na_caderneta`, RPCs `remover_produto`, `vender_produtos`, `lancar_caderneta`, `receber_caderneta`, `excluir_lancamento_caderneta`, `caderneta_a_receber`, `resumo_mes_caixa`; ajustes em `finalizar_agendamento`, `painel_financeiro`, `caixa_extrato`, `desempenho_cadeiras`, `historico_servicos`, `remover_servico` e `aceitar_convite` |
+| 21/12/2026 | `patches/2026-12-21_despesas.sql`: tabela `expenses` (valor em centavos, CHECKs de categoria/forma/valor/descrição, índice por data), RLS só admin, GRANTs; trava se já existir uma `expenses` com outro formato |

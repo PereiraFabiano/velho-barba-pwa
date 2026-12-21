@@ -527,6 +527,42 @@ export type Database = {
           },
         ]
       }
+      expenses: {
+        // Saídas do caixa: só o admin lê e escreve (RLS)
+        Row: {
+          id: string
+          description: string
+          category: CategoriaDespesa
+          /** centavos */
+          amount: number
+          expense_date: DateString
+          payment_method: FormaPagamentoDespesa
+          barber_id: string | null
+          notes: string | null
+          created_at: Timestamp
+        }
+        Insert: {
+          id?: string
+          description: string
+          category: CategoriaDespesa
+          amount: number
+          expense_date?: DateString
+          payment_method: FormaPagamentoDespesa
+          barber_id?: string | null
+          notes?: string | null
+          created_at?: Timestamp
+        }
+        Update: Partial<Database['public']['Tables']['expenses']['Insert']>
+        Relationships: [
+          {
+            foreignKeyName: 'expenses_barber_id_fkey'
+            columns: ['barber_id']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+        ]
+      }
     }
     Views: { [_ in never]: never }
     Functions: {
@@ -781,6 +817,10 @@ export type FormaPagamento = Enums<'forma_pagamento'>
 export type StatusPacote = Enums<'status_pacote'>
 export type StatusAgendamento = Enums<'status_agendamento'>
 export type TipoAgendamento = Enums<'tipo_agendamento'>
+/** Texto com CHECK no banco (expenses.category). */
+export type CategoriaDespesa = 'aluguel' | 'insumos' | 'pagamento_barbeiros' | 'contas_fixas' | 'outros'
+/** Texto com CHECK no banco (expenses.payment_method). */
+export type FormaPagamentoDespesa = 'pix' | 'dinheiro' | 'cartao'
 export type CategoriaProduto = Enums<'categoria_produto'>
 export type HorarioLivre = PublicSchema['Functions']['horarios_disponiveis']['Returns'][number]
 export type ItemHistorico = PublicSchema['Functions']['historico_servicos']['Returns'][number]

@@ -55,6 +55,8 @@ Convite de teste: http://localhost:3000/convite/convite-teste-joao-0001
 - [ ] Na agenda da equipe: botão do WhatsApp (lembrete), **Concluir atendimento** e o crédito consumido no perfil do cliente.
 - [ ] **Vender produto / bebida** no painel: entra no Financeiro do dia em "Produtos e bebidas".
 - [ ] Concluir um avulso com **Lançar na caderneta**: aparece em *Financeiro → A receber*, fora do caixa; ao receber, entra no caixa do dia.
+- [ ] Agenda: tocar num horário livre → **Bloquear Horário**; tocar no bloqueio → **Desbloquear Horário**; tocar no cabeçalho do dia → **Bloquear Dia Inteiro** e **Liberar Dia**.
+- [ ] Financeiro: **+ Lançar Despesa** e conferir Entradas / Saídas / Resultado do dia e do mês.
 - [ ] Criar uma conta em `/cadastro`: entra direto em `/app`, sem e-mail de confirmação.
 - [ ] Android/Chrome: aparece o banner **Instalar**; iPhone/Safari: as instruções *Compartilhar → Adicionar à Tela de Início*.
 - [ ] Modo avião: aparece a faixa vermelha e os botões de agendar/baixa/venda ficam travados.
