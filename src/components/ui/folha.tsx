@@ -1,11 +1,15 @@
 'use client'
 
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 
 /**
  * Painel modal: sobe do rodapé no celular e fica centralizado no notebook. Conteúdo rola; `rodape` fica fixo.
  * Renderize só enquanto estiver aberto. `travado` impede fechar durante uma gravação.
+ *
+ * Com `cacheComponents`, sair da rota não desmonta a página: o Next a esconde com `<Activity>` e mantém o DOM.
+ * Um `<dialog>` aberto com `showModal()` continuaria na camada superior e deixaria o resto do app inerte
+ * (nenhum clique funciona). Por isso o diálogo fecha na limpeza do efeito, que roda quando a página é escondida.
  */
 export function Folha({
   titulo,
@@ -25,16 +29,18 @@ export function Folha({
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = ref.current
     if (d && !d.open) d.showModal()
+    return () => d?.close()
   }, [])
 
   return (
     <dialog
       ref={ref}
       aria-labelledby={id}
-      onClose={aoFechar}
+      // O evento "close" chega depois; se o diálogo já reabriu (StrictMode remonta o efeito), ignora
+      onClose={(e) => !e.currentTarget.open && aoFechar()}
       onCancel={(e) => travado && e.preventDefault()}
       onClick={(e) => e.target === e.currentTarget && !travado && e.currentTarget.close()}
       className="mx-auto mt-auto mb-0 max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-zinc-800 bg-zinc-950 p-0 text-left text-zinc-100 shadow-2xl backdrop:bg-black/70 open:flex sm:mb-auto sm:rounded-2xl"

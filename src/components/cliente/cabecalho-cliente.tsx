@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, LogOut, UserRound } from 'lucide-react'
 import { Logo } from '@/components/ui/logo'
 import { primeiroNome } from '@/lib/format'
@@ -31,6 +31,12 @@ export function CabecalhoCliente({ nome }: { nome: string }) {
       document.removeEventListener('keydown', esc)
     }
   }, [aberto])
+
+  // Página escondida pelo <Activity> do Next (cacheComponents): fecha o diálogo modal para não travar o app
+  useLayoutEffect(() => {
+    const d = dialogo.current
+    return () => d?.close()
+  }, [])
 
   function pedirSaida() {
     setAberto(false)
