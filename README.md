@@ -43,7 +43,9 @@ Convite de teste: http://localhost:3000/convite/convite-teste-joao-0001
    | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | chave `sb_publishable_...` (ou a anon key legada) |
    | `NEXT_PUBLIC_SITE_URL` | `https://seu-dominio.com.br` (sem barra no final) |
 
-   Nunca cadastre a `service_role` com prefixo `NEXT_PUBLIC_` (o app atual nem precisa dela).
+   | `CRON_SECRET` | segredo longo e aleatório (protege `/api/cron/lembretes`; a Vercel envia sozinha no cron) |
+
+   Nunca cadastre a `service_role` com prefixo `NEXT_PUBLIC_`. Ela só entra (sem prefixo) quando o lembrete automático for ativado — ver abaixo.
 3. **Deploy**. Depois, em **Settings → Domains**, adicione o domínio e aponte o DNS como a Vercel indicar
    (HTTPS é obrigatório para o PWA instalar e para o Service Worker funcionar — a Vercel já entrega).
 4. Variáveis `NEXT_PUBLIC_*` entram no build: mudou alguma, faça **Redeploy**.
@@ -58,9 +60,22 @@ Convite de teste: http://localhost:3000/convite/convite-teste-joao-0001
 - [ ] Agenda: tocar num horário livre → **Bloquear Horário**; tocar no bloqueio → **Desbloquear Horário**; tocar no cabeçalho do dia → **Bloquear Dia Inteiro** e **Liberar Dia**.
 - [ ] Financeiro: **+ Lançar Despesa** e conferir Entradas / Saídas / Resultado do dia e do mês.
 - [ ] Criar uma conta em `/cadastro`: entra direto em `/app`, sem e-mail de confirmação.
+- [ ] *Painel → Lembretes* → **Enviar WhatsApp**: abrir o link recebido, tocar em **Confirmar horário** e ver o check verde na agenda.
 - [ ] Android/Chrome: aparece o banner **Instalar**; iPhone/Safari: as instruções *Compartilhar → Adicionar à Tela de Início*.
 - [ ] Modo avião: aparece a faixa vermelha e os botões de agendar/baixa/venda ficam travados.
 - [ ] Lighthouse (aba *PWA/Best practices*) sem erros de manifest/Service Worker.
+
+### 4. Lembretes pelo WhatsApp
+- **Semi-automático (já funciona)**: *Painel → Lembretes*. De manhã, a aba "Hoje à tarde"; à tarde, "Manhã seguinte".
+  "Enviar WhatsApp" abre a conversa com a mensagem e o link `/confirmar/...`; o cliente confirma ou cancela sem login
+  e a agenda mostra o check verde.
+- **Automático (para ativar depois)**: o `vercel.json` já agenda `/api/cron/lembretes` às 08:00 e 18:00 (Brasília).
+  Enquanto faltar configuração, o cron só responde "desativado". Para ligar:
+  1. No WhatsApp Manager (Meta), aprove um template de **Utilidade** (modelo em `src/lib/whatsapp-meta.ts`), com botão de URL
+     `https://seu-dominio.com.br/confirmar/{{1}}`.
+  2. Na Vercel, cadastre `SUPABASE_SERVICE_ROLE_KEY`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` e
+     `WHATSAPP_TEMPLATE_LEMBRETE` (nome do template) e faça **Redeploy**.
+  3. Teste: `curl -H "Authorization: Bearer <CRON_SECRET>" "https://seu-dominio.com.br/api/cron/lembretes?turno=hoje_tarde"`.
 
 ### Atualizações futuras
 1. Mudança de banco: rode o novo patch de `supabase/patches/` no SQL Editor de produção **antes** do deploy.

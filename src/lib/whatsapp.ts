@@ -34,20 +34,23 @@ export function mensagemLembrete({
   inicio,
   servico,
   barbeiro,
+  link,
   hoje = hojeSP(),
 }: {
   cliente: string
   inicio: string
   servico: string
   barbeiro?: string | null
+  /** link mágico /confirmar/[token]: o cliente confirma ou cancela com um toque */
+  link?: string
   hoje?: string
 }) {
   const com = barbeiro ? ` com ${primeiroNome(barbeiro)}` : ''
-  return (
+  const lembrete =
     `Olá, ${primeiroNome(cliente)}! Passando para lembrar do seu horário na ${BARBEARIA}: ` +
-    `${quando(inicio, hoje)} às ${formatarHora(inicio)} — ${servico}${com}. ` +
-    `Se precisar remarcar, é só responder esta mensagem. Até lá!`
-  )
+    `${quando(inicio, hoje)} às ${formatarHora(inicio)} — ${servico}${com}.`
+  if (link) return `${lembrete}\n\nToque no link para confirmar (ou cancelar, se não puder vir):\n${link}\n\nAté lá!`
+  return `${lembrete} Se precisar remarcar, é só responder esta mensagem. Até lá!`
 }
 
 export type Restante = { servico: string; quantidade: number }

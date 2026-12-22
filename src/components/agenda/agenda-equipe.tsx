@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
-import { CalendarRange, ChevronLeft, ChevronRight, Loader2, Plus } from 'lucide-react'
+import { CalendarRange, ChevronLeft, ChevronRight, CircleCheck, Loader2, Plus } from 'lucide-react'
 import { dataDaUrl, podeFinalizar } from '@/lib/agenda'
 import { precarregar, useConsulta } from '@/lib/cache-consultas'
 import { consultaAgenda, consultaBarbeiros, consultaResumoMes } from '@/lib/consultas-equipe'
@@ -138,6 +138,7 @@ export function AgendaEquipe() {
         barber_id: a.barber_id,
         cliente: a.cliente?.nome_completo ?? 'Cliente',
         servico: a.services?.nome ?? 'Serviço',
+        confirmado: Boolean(a.confirmed_at),
       })),
       bloqueios: agenda.dados?.bloqueios ?? [],
       expediente: agenda.dados?.expediente ?? [],
@@ -436,6 +437,10 @@ function Legenda() {
       <li className="flex items-center gap-1">
         <span className="rounded bg-amber-400 px-1 text-[9px] font-bold text-zinc-950">PACOTE</span>
         <span className="rounded bg-zinc-600 px-1 text-[9px] font-bold text-zinc-50">AVULSO</span>
+      </li>
+      <li className="flex items-center gap-1">
+        <CircleCheck className="size-3.5 text-emerald-400" aria-hidden />
+        Confirmado pelo cliente
       </li>
       <li className="flex items-center gap-1">
         <span className="inline-block h-3 w-5 rounded-sm border border-dashed border-zinc-600" aria-hidden />

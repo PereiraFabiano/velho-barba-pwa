@@ -354,7 +354,28 @@ Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) o
   Instagram no iPhone e app instalado (cadastro e convite com senha de 6 números)
 - ⏳ Conferir num Android e num iPhone de verdade (o pedido nativo e os menus dos navegadores só existem no aparelho)
 
+## Confirmação de agendamentos pelo WhatsApp (✅ concluído em 22/12/2026)
+- ✅ **Banco** (`patches/2026-12-22_confirmacao_whatsapp.sql`): `confirmation_token` (gerado também para os agendamentos
+  existentes; fora do GRANT por coluna), `confirmed_at`, `reminder_sent_at`; RPCs `consultar_confirmacao`/`responder_confirmacao`
+  (sem login), `lembretes_turno`/`marcar_lembrete_enviado` (admin), `lembretes_janela`/`reservar_lembrete`/`liberar_lembrete`
+  (cron, service_role); trigger zera confirmação/lembrete se horário ou barbeiro mudar
+- ✅ **Página `/confirmar/[token]`**: logo, primeiro nome, data, hora, serviço e barbeiro; "Confirmar horário" (verde, 1 toque) e
+  "Cancelar agendamento" (com confirmação; só até 2 h antes, depois orienta falar com a barbearia); status claro se já confirmado,
+  cancelado, concluído ou passado; link inválido avisa
+- ✅ **Agenda**: check verde nos confirmados (grade, card e legenda)
+- ✅ **Lembretes (admin)**: cartão no Painel com pendentes do turno da vez; tela com abas "Hoje à tarde" / "Manhã seguinte",
+  status Pendente/Enviado/Confirmado e "Enviar WhatsApp" (abre o `wa.me` com o link mágico e grava `reminder_sent_at` no
+  mesmo toque). O barbeiro continua com a lista simples "Lembretes para amanhã" no Painel
+- ✅ **Base do automático**: `/api/cron/lembretes` (CRON_SECRET; 08:00 e 18:00 no `vercel.json`), `lib/whatsapp-meta.ts`
+  (template com 4 parâmetros + botão URL com o token). Sem as variáveis da Meta, responde "desativado" com o nº de pendentes
+- ✅ Validação: `typecheck`, `lint`, `next build`; 46 verificações em PGlite (banco novo = antigo + patch, tokens dos existentes,
+  limites 12:59/13:00 e virada do dia, permissões por papel, reserva do cron, regra das 2 h, devolução do crédito do pacote) e
+  roteiro no Chrome (painel, lembretes, wa.me, confirmar, cancelar, menos de 2 h, link inválido, check na agenda, barbeiro, cron)
+- ⏳ Aplicar o patch no Supabase e cadastrar `CRON_SECRET` na Vercel
+- ⏳ Modo automático: aprovar o template na Meta e cadastrar as variáveis (passo a passo no README)
+
 ## Decisões em aberto ❓
+- ❓ Lembrete enviado e não confirmado: reenviar automaticamente / avisar a equipe perto do horário?
 - ❓ Não existem telas de **alterar/redefinir senha**. A regra de 6 dígitos já está pronta para elas (`senhaNova`). Criar?
 - ❓ Quem já instalou o app mas abre o site pelo Chrome no Android vê o passo a passo (o Chrome não avisa que já está instalado).
 - ❓ Despesa não pode ter data futura (conta agendada só é lançada quando paga). Ok?
@@ -392,3 +413,4 @@ Correções de dados pelo admin agora são pelas telas (estorno, cancelamento) o
 | 16/12/2026 | `patches/2026-12-16_calendario-agendamento-cliente.sql`: RPC `resumo_mes_cliente(ano, mês, serviço, barbeiro?)` → `(data, status)` para o calendário do agendamento (execute só para `authenticated`) |
 | 17/12/2026 | `patches/2026-12-17_produtos-caderneta.sql`: tabelas `products`, `product_sales`, `product_sale_items`, `tab_entries`, `tab_payments` (RLS + GRANTs), `appointments.na_caderneta`, RPCs `remover_produto`, `vender_produtos`, `lancar_caderneta`, `receber_caderneta`, `excluir_lancamento_caderneta`, `caderneta_a_receber`, `resumo_mes_caixa`; ajustes em `finalizar_agendamento`, `painel_financeiro`, `caixa_extrato`, `desempenho_cadeiras`, `historico_servicos`, `remover_servico` e `aceitar_convite` |
 | 21/12/2026 | `patches/2026-12-21_despesas.sql`: tabela `expenses` (valor em centavos, CHECKs de categoria/forma/valor/descrição, índice por data), RLS só admin, GRANTs; trava se já existir uma `expenses` com outro formato |
+| 22/12/2026 | `patches/2026-12-22_confirmacao_whatsapp.sql`: `appointments.confirmation_token` (único, fora do GRANT), `confirmed_at`, `reminder_sent_at` (no GRANT por coluna), índice parcial por início, trigger `appointments_reiniciar_confirmacao`, RPCs `lembretes_janela`, `lembretes_turno`, `marcar_lembrete_enviado`, `reservar_lembrete`, `liberar_lembrete`, `consultar_confirmacao`, `responder_confirmacao` |

@@ -16,6 +16,7 @@ import { instanteSP, intervaloDoDia } from '@/lib/agenda'
 import { pacotesAgendaveis, type PacoteAgendavel } from '@/lib/creditos-agendamento'
 import { hojeSP, inicioDoMes, somarDias } from '@/lib/format'
 import { periodoDaVisao } from '@/lib/planner'
+import type { TurnoLembrete } from '@/types/database'
 
 // Consultas das telas da equipe, feitas direto do navegador ao Supabase (sem passar pela Vercel).
 // Segurança: RLS + RPCs que checam o role — o navegador só recebe o que o usuário logado já podia ler.
@@ -116,7 +117,7 @@ async function agendamentosDoPeriodo(sb: Supabase, de: string, ate: string) {
     await sb
       .from('appointments')
       .select(
-        'id, data_hora_inicio, data_hora_fim, status, tipo, client_id, barber_id, service_id, client_package_id, services(nome), cliente:profiles!appointments_client_id_fkey(nome_completo, telefone)',
+        'id, data_hora_inicio, data_hora_fim, status, tipo, client_id, barber_id, service_id, client_package_id, confirmed_at, services(nome), cliente:profiles!appointments_client_id_fkey(nome_completo, telefone)',
       )
       .gte('data_hora_inicio', instanteSP(de))
       .lt('data_hora_inicio', instanteSP(somarDias(ate, 1)))
@@ -262,6 +263,12 @@ export const consultaAReceber = lista('a-receber', async (sb) =>
 export const consultaValorAberto = (id: string) =>
   lista(`valor-aberto|${id}`, async (sb) =>
     exigir(await sb.rpc('valores_agendamentos_abertos', { p_ids: [id] }), 'valor_aberto'),
+  )
+
+/** Lembretes do turno (só admin; o banco recusa os demais). `hoje` na chave: virou o dia, nova lista. */
+export const consultaLembretes = (turno: TurnoLembrete, hoje: string) =>
+  lista(`lembretes|${turno}|${hoje}`, async (sb) =>
+    exigir(await sb.rpc('lembretes_turno', { p_turno: turno }), 'lembretes_turno'),
   )
 
 /** Agendamentos de hoje e de amanhã (lembretes). */

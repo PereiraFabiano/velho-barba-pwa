@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { CalendarOff, Lock } from 'lucide-react'
+import { CalendarOff, CircleCheck, Lock } from 'lucide-react'
 import { dataSP, formatarDiaMes, formatarDiaSemana, formatarHora, primeiroNome } from '@/lib/format'
 import {
   diaDaSemana,
@@ -27,6 +27,8 @@ export type AgendamentoPlanner = {
   barber_id: string
   cliente: string
   servico: string
+  /** o cliente confirmou pelo link do lembrete (WhatsApp) */
+  confirmado?: boolean
 }
 
 export type BloqueioPlanner = { id: string; barber_id: string | null; inicio: string; fim: string; motivo: string }
@@ -529,7 +531,7 @@ function ColunaBarbeiro({
             href={ctx.linkAgendamento(ag)}
             title={`${formatarHora(ag.inicio)}–${formatarHora(ag.fim)} · ${ag.cliente} · ${ag.servico} · ${
               ag.tipo === 'pacote' ? 'Pacote' : 'Avulso'
-            }`}
+            }${ag.confirmado && !finalizado ? ' · Confirmado pelo cliente' : ''}`}
             className={`absolute inset-x-0.5 z-10 flex flex-col overflow-hidden rounded-md border-l-4 px-1.5 py-1 text-[11px] leading-tight text-zinc-100 transition ${
               barbeiro.cor.bloco
             } ${finalizado ? 'opacity-55' : ''}`}
@@ -546,6 +548,9 @@ function ColunaBarbeiro({
               </span>
               {ag.status === 'concluido' && <span className="text-emerald-300">✓</span>}
               {ag.status === 'nao_compareceu' && <span className="text-red-300">falta</span>}
+              {ag.confirmado && !finalizado && (
+                <CircleCheck className="size-3.5 shrink-0 text-emerald-400" aria-label="Confirmado pelo cliente" />
+              )}
             </span>
             <span className={`truncate font-semibold ${ag.status === 'nao_compareceu' ? 'line-through' : ''}`}>
               {ag.cliente}

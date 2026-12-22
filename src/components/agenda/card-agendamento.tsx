@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { Phone } from 'lucide-react'
+import { CircleCheck, Phone } from 'lucide-react'
 import { formatarHora, formatarTelefone, primeiroNome } from '@/lib/format'
 import { mensagemLembrete } from '@/lib/whatsapp'
 import type { CorBarbeiro } from '@/lib/planner'
@@ -24,6 +24,8 @@ export type AgendamentoCard = {
   /** valor combinado do avulso em aberto (via valores_agendamentos_abertos) */
   valor_centavos: number | null
   client_id: string
+  /** o cliente confirmou pelo link do lembrete */
+  confirmed_at?: string | null
   services: { nome: string } | null
   cliente: { nome_completo: string; telefone: string | null } | null
 }
@@ -74,6 +76,12 @@ export function CardAgendamento({
               {a.tipo === 'pacote' ? 'PACOTE' : 'AVULSO'}
             </span>
             {!aberto && <span className={`rounded-full px-2 py-0.5 text-xs ${status.classe}`}>{status.rotulo}</span>}
+            {aberto && a.confirmed_at && (
+              <span className="flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-300">
+                <CircleCheck className="size-3.5" aria-hidden />
+                Confirmado pelo cliente
+              </span>
+            )}
           </div>
           <Link href={`/admin/clientes/${a.client_id}`} className="block truncate font-semibold hover:text-amber-300">
             {a.cliente?.nome_completo ?? 'Cliente'}

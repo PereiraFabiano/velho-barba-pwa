@@ -41,6 +41,7 @@ import { BotaoWhatsApp } from '@/components/ui/whatsapp'
 import { Esqueleto, FalhaConsulta } from '@/components/admin/estado-consulta'
 import { usePerfilEquipe } from '@/components/admin/perfil-equipe'
 import { AcoesAgendamento } from '@/components/agenda/acoes-agendamento'
+import { CartaoLembretes } from '@/components/admin/lembretes'
 import { Folha } from '@/components/ui/folha'
 
 /** Janela do alerta de vencimento (pacotes com prazo). */
@@ -76,6 +77,7 @@ function Dia() {
   const agoraMs = instanteAtualMs()
   const consulta = useConsulta(consultaPainelDia(hoje))
   const equipe = useConsulta(consultaBarbeiros)
+  const { admin } = usePerfilEquipe()
   const falha = (consulta.erro || equipe.erro) && (
     <FalhaConsulta
       desatualizado={Boolean(consulta.dados && equipe.dados)}
@@ -149,6 +151,9 @@ function Dia() {
         />
       </div>
 
+      {/* Admin: lembretes com link de confirmação (registra o envio); barbeiro: lista simples de amanhã abaixo */}
+      {admin && <CartaoLembretes />}
+
       {porBarbeiro.length > 0 && (
         <ul className="divide-y divide-zinc-800 rounded-2xl border border-zinc-800 bg-zinc-900/60">
           {porBarbeiro.map((b) => (
@@ -204,7 +209,7 @@ function Dia() {
         </Lista>
       )}
 
-      {deAmanha.length > 0 && (
+      {!admin && deAmanha.length > 0 && (
         <Lista titulo="Lembretes para amanhã" Icone={BellRing} dica="Toque no WhatsApp para enviar o lembrete pronto.">
           {deAmanha.map((a) => (
             <ItemAgendamento key={a.id} a={a} barbeiro={nomeBarbeiro(a.barber_id)} acao={lembrete(a)} />

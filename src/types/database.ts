@@ -5,6 +5,8 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 
 type Timestamp = string // ISO 8601 (timestamptz)
 type DateString = string // AAAA-MM-DD (date)
+/** amanha_manha: enviado à tarde (amanhã até 12:59) · hoje_tarde: enviado de manhã (hoje a partir das 13:00) */
+export type TurnoLembrete = 'amanha_manha' | 'hoje_tarde'
 
 export type Database = {
   __InternalSupabase: {
@@ -218,6 +220,12 @@ export type Database = {
           valor_cobrado_centavos: number | null
           /** avulso concluído para pagar depois (o valor está em tab_entries) */
           na_caderneta: boolean
+          /** Não legível pela API — chave do link /confirmar/[token] (sai só por lembretes_turno). */
+          confirmation_token: string
+          /** o cliente confirmou pelo link do lembrete (o status continua 'agendado') */
+          confirmed_at: Timestamp | null
+          /** lembrete já enviado (painel ou cron); nulo = pendente */
+          reminder_sent_at: Timestamp | null
           /** Não legível pela API — forma de pagamento informada na conclusão do avulso. */
           forma_pagamento: Database['public']['Enums']['forma_pagamento'] | null
         }
@@ -240,6 +248,9 @@ export type Database = {
           preco_tabela_centavos?: number | null
           valor_cobrado_centavos?: number | null
           forma_pagamento?: Database['public']['Enums']['forma_pagamento'] | null
+          confirmation_token?: string
+          confirmed_at?: Timestamp | null
+          reminder_sent_at?: Timestamp | null
         }
         Update: Partial<Database['public']['Tables']['appointments']['Insert']>
         Relationships: [
@@ -754,6 +765,55 @@ export type Database = {
           por_servico: { servico: string; quantidade: number; pacote: number; avulso: number }[]
         }[]
       }
+      /** Admin: agendamentos ativos do turno (inclui enviados/confirmados, para mostrar o status). */
+      lembretes_turno: { Args: { p_turno: TurnoLembrete }; Returns: {
+          id: string
+          data_hora_inicio: Timestamp
+          data_hora_fim: Timestamp
+          client_id: string
+          cliente_nome: string
+          telefone: string | null
+          servico: string
+          barber_id: string
+          barbeiro_nome: string
+          confirmation_token: string
+          confirmed_at: Timestamp | null
+          reminder_sent_at: Timestamp | null
+        }[] }
+      /** Cron (service_role): mesma janela, com instante de referência opcional. */
+      lembretes_janela: { Args: { p_turno: TurnoLembrete; p_agora?: Timestamp }; Returns: {
+          id: string
+          data_hora_inicio: Timestamp
+          data_hora_fim: Timestamp
+          client_id: string
+          cliente_nome: string
+          telefone: string | null
+          servico: string
+          barber_id: string
+          barbeiro_nome: string
+          confirmation_token: string
+          confirmed_at: Timestamp | null
+          reminder_sent_at: Timestamp | null
+        }[] }
+      marcar_lembrete_enviado: { Args: { p_appointment_id: string }; Returns: undefined }
+      /** Cron: true = reservado agora (ninguém enviou ainda) */
+      reservar_lembrete: { Args: { p_appointment_id: string }; Returns: boolean }
+      liberar_lembrete: { Args: { p_appointment_id: string }; Returns: undefined }
+      /** Página pública /confirmar/[token] (anon) */
+      consultar_confirmacao: {
+        Args: { p_token: string }
+        Returns: {
+          primeiro_nome: string
+          servico: string
+          barbeiro: string
+          data_hora_inicio: Timestamp
+          data_hora_fim: Timestamp
+          status: Database['public']['Enums']['status_agendamento']
+          confirmed_at: Timestamp | null
+          pode_cancelar: boolean
+        }[]
+      }
+      responder_confirmacao: { Args: { p_token: string; p_acao: 'confirmar' | 'cancelar' }; Returns: undefined }
       resumo_mes_agenda: {
         Args: { p_ano: number; p_mes: number; p_barber_id?: string | null }
         Returns: {
